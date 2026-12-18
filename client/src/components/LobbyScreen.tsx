@@ -374,14 +374,16 @@ export function LobbyScreen({
             </p>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
-            <span className="hud-pill">
+            <span className="hud-pill" data-testid="connection-status-pill">
               {status === 'connected'
-                ? '● Connected'
-                : status === 'connecting'
-                  ? 'Connecting...'
-                  : 'Offline'}
+                ? '● Online'
+                : status === 'connecting' || status === 'retrying'
+                  ? 'Connecting to server...'
+                  : status === 'unconfigured'
+                    ? 'Server address not configured'
+                    : 'Offline'}
             </span>
-            {status === 'disconnected' && (
+            {(status === 'retrying' || status === 'disconnected') && (
               <button type="button" className="btn btn-sm" onClick={onReconnect}>
                 Retry
               </button>
@@ -394,6 +396,23 @@ export function LobbyScreen({
             </button>
           </div>
         </div>
+
+        {status === 'unconfigured' && (
+          <div
+            role="alert"
+            className="panel-box"
+            style={{
+              marginBlockEnd: '1rem',
+              borderColor: 'var(--danger)',
+              background: 'rgba(127, 29, 29, 0.35)',
+            }}
+          >
+            <strong>Server address not configured</strong>
+            <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
+              Set <code>VITE_SERVER_URL</code> in Vercel Project Settings and redeploy the client.
+            </span>
+          </div>
+        )}
 
         <div className="field-group" style={{ marginBlockEnd: '1rem' }}>
           <label htmlFor="player-name-input">Your Display Name</label>
@@ -456,14 +475,22 @@ export function LobbyScreen({
               </div>
             </div>
 
-            <button
-              type="submit"
-              className="btn btn-primary"
-              disabled={status !== 'connected'}
-              style={{ marginBlockStart: 'auto' }}
-            >
-              Create Room
-            </button>
+            <div style={{ marginBlockStart: 'auto', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={status !== 'connected'}
+              >
+                Create Room
+              </button>
+              {status !== 'connected' && (
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  {status === 'unconfigured'
+                    ? 'Unavailable: Server address not configured'
+                    : 'Disabled: Connecting to server...'}
+                </span>
+              )}
+            </div>
           </form>
 
           <div className="panel-box">
@@ -490,13 +517,26 @@ export function LobbyScreen({
                   required
                 />
               </div>
-              <button
-                type="submit"
-                className="btn btn-secondary"
-                disabled={status !== 'connected' || joinCode.trim().length < 4}
-              >
-                Join by Code
-              </button>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                <button
+                  type="submit"
+                  className="btn btn-secondary"
+                  disabled={status !== 'connected' || joinCode.trim().length < 4}
+                >
+                  Join by Code
+                </button>
+                {status !== 'connected' ? (
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                    {status === 'unconfigured'
+                      ? 'Unavailable: Server address not configured'
+                      : 'Disabled: Connecting to server...'}
+                  </span>
+                ) : joinCode.trim().length < 4 ? (
+                  <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                    Enter a 4-digit room code to join
+                  </span>
+                ) : null}
+              </div>
             </form>
 
             <div style={{ borderBlockStart: '1px solid var(--border-subtle)', paddingBlockStart: '0.65rem' }}>

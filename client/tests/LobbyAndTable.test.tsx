@@ -5,7 +5,7 @@ import type { RoomView, SeatInfo } from '@rong/shared';
 import { LobbyScreen } from '../src/components/LobbyScreen';
 import { TableScreen } from '../src/components/TableScreen';
 import { RoundResultDialog } from '../src/components/Modals';
-import { buildWebSocketUrl } from '../src/hooks/useGameSocket';
+import { buildWebSocketUrl, getBackoffDelayMs } from '../src/hooks/useGameSocket';
 
 function makeLobbySeats(): SeatInfo[] {
   return [
@@ -387,11 +387,49 @@ describe('Round and Match Result Dialogs', () => {
   });
 });
 
-describe('buildWebSocketUrl', () => {
-  it('converts https -> wss and http -> ws from VITE_SERVER_URL', () => {
-    expect(buildWebSocketUrl('https://rong-server.onrender.com/')).toBe(
+describe('buildWebSocketUrl and reconnect backoff', () => {
+  it('converts https -> wss and http -> ws, falls back to localhost only in dev, and caps backoff at 15s', () => {
+    expect(buildWebSocketUrl('https://rong-server.onrender.com/', false)).toBe(
       'wss://rong-server.onrender.com',
     );
-    expect(buildWebSocketUrl('http://localhost:3001')).toBe('ws://localhost:3001');
+    expect(buildWebSocketUrl('http://localhost:3001', true)).toBe('ws://localhost:3001');
+    expect(buildWebSocketUrl(undefined, true)).toBe('ws://localhost:3001');
+    expect(buildWebSocketUrl(undefined, false)).toBeNull();
+
+    expect(getBackoffDelayMs(0)).toBe(1000);
+    expect(getBackoffDelayMs(1)).toBe(2000);
+    expect(getBackoffDelayMs(2)).toBe(4000);
+    expect(getBackoffDelayMs(3)).toBe(8000);
+    expect(getBackoffDelayMs(4)).toBe(15000);
+    expect(getBackoffDelayMs(10)).toBe(15000);
+  });
+
+  it('shows unconfigured panel when VITE_SERVER_URL is missing in production and Connecting/Online states properly', () => {
+    const baseProps = {
+      roomView: null,
+      onCreateRoom: vi.fn(),
+      onJoinRoom: vi.fn(),
+      onUpdateMode: vi.fn(),
+      onSetSeat: vi.fn(),
+      onFillBots: vi.fn(),
+      onClaimSeat: vi.fn(),
+      onStartMatch: vi.fn(),
+      onLeaveRoom: vi.fn(),
+      onOpenLeaderboard: vi.fn(),
+      onOpenRules: vi.fn(),
+      onReconnect: vi.fn(),
+    };
+
+    const { rerender } = render(<LobbyScreen status="unconfigured" {...baseProps} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Server address not configured');
+    expect(screen.getByRole('button', { name: 'Create Room' })).toBeDisabled();
+
+    rerender(<LobbyScreen status="retrying" {...baseProps} />);
+    expect(screen.getByTestId('connection-status-pill')).toHaveTextContent('Connecting to server...');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
+
+    rerender(<LobbyScreen status="connected" {...baseProps} />);
+    expect(screen.getByTestId('connection-status-pill')).toHaveTextContent('● Online');
+    expect(screen.getByRole('button', { name: 'Create Room' })).toBeEnabled();
   });
 });

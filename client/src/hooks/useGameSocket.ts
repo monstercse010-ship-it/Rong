@@ -16,9 +16,24 @@ interface SavedSession {
   reconnectToken: string;
 }
 
-export type ConnectionStatus = 'connecting' | 'connected' | 'disconnected';
+export type ConnectionStatus =
+  | 'connecting'
+  | 'retrying'
+  | 'connected'
+  | 'disconnected'
+  | 'unconfigured';
 
-export function buildWebSocketUrl(serverUrl?: string): string {
+export const BACKOFF_DELAYS_MS = [1000, 2000, 4000, 8000, 15000] as const;
+
+export function getBackoffDelayMs(attempt: number): number {
+  const index = Math.min(attempt, BACKOFF_DELAYS_MS.length - 1);
+  return BACKOFF_DELAYS_MS[Math.max(0, index)];
+}
+
+export function buildWebSocketUrl(
+  serverUrl?: string,
+  isDev: boolean = import.meta.env.DEV,
+): string | null {
   const trimmed = serverUrl?.trim();
   if (trimmed) {
     const clean = trimmed.replace(/\/+$/, '');
@@ -31,12 +46,11 @@ export function buildWebSocketUrl(serverUrl?: string): string {
     return clean;
   }
 
-  if (import.meta.env.DEV) {
+  if (isDev) {
     return 'ws://localhost:3001';
   }
 
-  const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${protocol}//${window.location.host}`;
+  return null;
 }
 
 export function getApiBaseUrl(): string {
@@ -48,80 +62,135 @@ export function getApiBaseUrl(): string {
 
 export function useGameSocket() {
   const wsRef = useRef<WebSocket | null>(null);
+  const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const attemptRef = useRef<number>(0);
+  const unmountedRef = useRef<boolean>(false);
+
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [roomView, setRoomView] = useState<RoomView | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const connect = useCallback(() => {
-    const serverUrl = import.meta.env.VITE_SERVER_URL as string | undefined;
-    const url = buildWebSocketUrl(serverUrl);
-    setStatus('connecting');
+  const clearRetryTimer = useCallback(() => {
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+  }, []);
 
-    const ws = new WebSocket(url);
-    wsRef.current = ws;
+  const connect = useCallback(
+    (resetBackoff = false) => {
+      if (unmountedRef.current) return;
+      clearRetryTimer();
 
-    ws.onopen = () => {
-      setStatus('connected');
-      const raw = sessionStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        try {
-          const saved = JSON.parse(raw) as SavedSession;
-          if (saved.roomCode && saved.reconnectToken) {
-            ws.send(
-              JSON.stringify({
-                type: 'reconnect_room',
-                roomCode: saved.roomCode,
-                reconnectToken: saved.reconnectToken,
-              } satisfies ClientMessage),
-            );
-          }
-        } catch {
-          sessionStorage.removeItem(STORAGE_KEY);
-        }
+      if (resetBackoff) {
+        attemptRef.current = 0;
       }
-    };
 
-    ws.onmessage = (event) => {
-      try {
-        const msg = JSON.parse(event.data as string) as ServerMessage;
-        if (msg.type === 'room_joined') {
-          sessionStorage.setItem(
-            STORAGE_KEY,
-            JSON.stringify({
-              roomCode: msg.roomCode,
-              reconnectToken: msg.reconnectToken,
-            } satisfies SavedSession),
-          );
-        } else if (msg.type === 'state_update') {
-          setRoomView(msg.state);
-        } else if (msg.type === 'error') {
-          setErrorMessage(msg.message);
-          if (
-            msg.message.includes('no longer exists') ||
-            msg.message.includes('Could not restore')
-          ) {
+      const serverUrl = import.meta.env.VITE_SERVER_URL as string | undefined;
+      const url = buildWebSocketUrl(serverUrl);
+
+      if (!url) {
+        wsRef.current?.close();
+        wsRef.current = null;
+        setStatus('unconfigured');
+        return;
+      }
+
+      if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) {
+        wsRef.current.close();
+      }
+
+      setStatus(attemptRef.current > 0 ? 'retrying' : 'connecting');
+
+      const ws = new WebSocket(url);
+      wsRef.current = ws;
+
+      ws.onopen = () => {
+        if (unmountedRef.current) {
+          ws.close();
+          return;
+        }
+        attemptRef.current = 0;
+        clearRetryTimer();
+        setStatus('connected');
+
+        const raw = sessionStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          try {
+            const saved = JSON.parse(raw) as SavedSession;
+            if (saved.roomCode && saved.reconnectToken) {
+              ws.send(
+                JSON.stringify({
+                  type: 'reconnect_room',
+                  roomCode: saved.roomCode,
+                  reconnectToken: saved.reconnectToken,
+                } satisfies ClientMessage),
+              );
+            }
+          } catch {
             sessionStorage.removeItem(STORAGE_KEY);
           }
         }
-      } catch {
-        // Ignore malformed server payload
-      }
-    };
+      };
 
-    ws.onclose = () => {
-      setStatus('disconnected');
-      if (wsRef.current === ws) {
-        wsRef.current = null;
-      }
-    };
-  }, []);
+      ws.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data as string) as ServerMessage;
+          if (msg.type === 'room_joined') {
+            sessionStorage.setItem(
+              STORAGE_KEY,
+              JSON.stringify({
+                roomCode: msg.roomCode,
+                reconnectToken: msg.reconnectToken,
+              } satisfies SavedSession),
+            );
+          } else if (msg.type === 'state_update') {
+            setRoomView(msg.state);
+          } else if (msg.type === 'error') {
+            setErrorMessage(msg.message);
+            if (
+              msg.message.includes('no longer exists') ||
+              msg.message.includes('Could not restore')
+            ) {
+              sessionStorage.removeItem(STORAGE_KEY);
+            }
+          }
+        } catch {
+          // Ignore malformed server payload
+        }
+      };
+
+      ws.onclose = () => {
+        if (wsRef.current === ws) {
+          wsRef.current = null;
+        }
+        if (unmountedRef.current) return;
+
+        const delayMs = getBackoffDelayMs(attemptRef.current);
+        attemptRef.current += 1;
+        setStatus('retrying');
+        clearRetryTimer();
+        retryTimerRef.current = setTimeout(() => {
+          connect(false);
+        }, delayMs);
+      };
+    },
+    [clearRetryTimer],
+  );
+
+  const retryNow = useCallback(() => {
+    connect(true);
+  }, [connect]);
 
   useEffect(() => {
-    connect();
+    unmountedRef.current = false;
+    connect(true);
     return () => {
+      unmountedRef.current = true;
+      clearRetryTimer();
       wsRef.current?.close();
     };
-  }, [connect]);
+  }, [connect, clearRetryTimer]);
 
   useEffect(() => {
     if (!errorMessage) return;
@@ -228,7 +297,7 @@ export function useGameSocket() {
     status,
     roomView,
     errorMessage,
-    reconnectSocket: connect,
+    reconnectSocket: retryNow,
     createRoom,
     joinRoom,
     updateMode,

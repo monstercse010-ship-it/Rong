@@ -21,13 +21,21 @@ const MIME_TYPES: Record<string, string> = {
   '.json': 'application/json; charset=utf-8',
 };
 
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://rong-ten.vercel.app',
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3001',
+  'http://127.0.0.1:3001',
+];
+
 function normalizeOrigin(origin: string): string {
   return origin.trim().replace(/\/+$/, '');
 }
 
 function getAllowedOrigins(): string[] {
   const raw = process.env.CLIENT_ORIGIN?.trim();
-  if (!raw) return [];
+  if (!raw) return DEFAULT_ALLOWED_ORIGINS;
   return raw
     .split(',')
     .map(normalizeOrigin)
@@ -36,7 +44,6 @@ function getAllowedOrigins(): string[] {
 
 export function isOriginAllowed(origin: string | undefined): boolean {
   const allowed = getAllowedOrigins();
-  if (allowed.length === 0) return true;
   if (!origin) return false;
   return allowed.includes(normalizeOrigin(origin));
 }
@@ -52,9 +59,7 @@ export function createRongServer() {
     const reqOrigin = req.headers.origin;
     const allowedOrigins = getAllowedOrigins();
 
-    if (allowedOrigins.length === 0) {
-      res.setHeader('Access-Control-Allow-Origin', '*');
-    } else if (reqOrigin && allowedOrigins.includes(normalizeOrigin(reqOrigin))) {
+    if (reqOrigin && allowedOrigins.includes(normalizeOrigin(reqOrigin))) {
       res.setHeader('Access-Control-Allow-Origin', reqOrigin);
       res.setHeader('Vary', 'Origin');
     }
@@ -109,10 +114,6 @@ export function createRongServer() {
     server,
     verifyClient: (info, done) => {
       const allowed = getAllowedOrigins();
-      if (allowed.length === 0) {
-        done(true);
-        return;
-      }
       const origin = info.origin;
       if (!origin) {
         // Non-browser health/smoke clients have no Origin header
