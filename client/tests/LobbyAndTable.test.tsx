@@ -388,13 +388,13 @@ describe('Round and Match Result Dialogs', () => {
 });
 
 describe('buildWebSocketUrl and reconnect backoff', () => {
-  it('converts https -> wss and http -> ws, falls back to localhost only in dev, and caps backoff at 15s', () => {
+  it('converts https -> wss and http -> ws, defaults to Render in prod and localhost in dev, and caps backoff at 15s', () => {
     expect(buildWebSocketUrl('https://rong-server.onrender.com/', false)).toBe(
       'wss://rong-server.onrender.com',
     );
     expect(buildWebSocketUrl('http://localhost:3001', true)).toBe('ws://localhost:3001');
     expect(buildWebSocketUrl(undefined, true)).toBe('ws://localhost:3001');
-    expect(buildWebSocketUrl(undefined, false)).toBeNull();
+    expect(buildWebSocketUrl(undefined, false)).toBe('wss://rong-server.onrender.com');
 
     expect(getBackoffDelayMs(0)).toBe(1000);
     expect(getBackoffDelayMs(1)).toBe(2000);
@@ -404,7 +404,7 @@ describe('buildWebSocketUrl and reconnect backoff', () => {
     expect(getBackoffDelayMs(10)).toBe(15000);
   });
 
-  it('shows unconfigured panel when VITE_SERVER_URL is missing in production and Connecting/Online states properly', () => {
+  it('shows Connecting to server... with Retry when retrying and ● Online when connected', () => {
     const baseProps = {
       roomView: null,
       onCreateRoom: vi.fn(),
@@ -420,12 +420,16 @@ describe('buildWebSocketUrl and reconnect backoff', () => {
       onReconnect: vi.fn(),
     };
 
-    const { rerender } = render(<LobbyScreen status="unconfigured" {...baseProps} />);
-    expect(screen.getByRole('alert')).toHaveTextContent('Server address not configured');
+    const { rerender } = render(<LobbyScreen status="connecting" {...baseProps} />);
+    expect(screen.getByTestId('connection-status-pill')).toHaveTextContent(
+      'Connecting to server...',
+    );
     expect(screen.getByRole('button', { name: 'Create Room' })).toBeDisabled();
 
     rerender(<LobbyScreen status="retrying" {...baseProps} />);
-    expect(screen.getByTestId('connection-status-pill')).toHaveTextContent('Connecting to server...');
+    expect(screen.getByTestId('connection-status-pill')).toHaveTextContent(
+      'Connecting to server...',
+    );
     expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
 
     rerender(<LobbyScreen status="connected" {...baseProps} />);

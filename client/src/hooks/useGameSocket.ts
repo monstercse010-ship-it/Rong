@@ -20,9 +20,9 @@ export type ConnectionStatus =
   | 'connecting'
   | 'retrying'
   | 'connected'
-  | 'disconnected'
-  | 'unconfigured';
+  | 'disconnected';
 
+export const DEFAULT_PROD_SERVER_URL = 'https://rong-server.onrender.com';
 export const BACKOFF_DELAYS_MS = [1000, 2000, 4000, 8000, 15000] as const;
 
 export function getBackoffDelayMs(attempt: number): number {
@@ -33,31 +33,27 @@ export function getBackoffDelayMs(attempt: number): number {
 export function buildWebSocketUrl(
   serverUrl?: string,
   isDev: boolean = import.meta.env.DEV,
-): string | null {
+): string {
   const trimmed = serverUrl?.trim();
-  if (trimmed) {
-    const clean = trimmed.replace(/\/+$/, '');
-    if (clean.startsWith('https://')) {
-      return clean.replace(/^https:\/\//, 'wss://');
-    }
-    if (clean.startsWith('http://')) {
-      return clean.replace(/^http:\/\//, 'ws://');
-    }
-    return clean;
+  const resolved = trimmed || (isDev ? 'ws://localhost:3001' : DEFAULT_PROD_SERVER_URL);
+  const clean = resolved.replace(/\/+$/, '');
+  if (clean.startsWith('https://')) {
+    return clean.replace(/^https:\/\//, 'wss://');
   }
-
-  if (isDev) {
-    return 'ws://localhost:3001';
+  if (clean.startsWith('http://')) {
+    return clean.replace(/^http:\/\//, 'ws://');
   }
-
-  return null;
+  return clean;
 }
 
 export function getApiBaseUrl(): string {
   const serverUrl = (
     import.meta.env.VITE_SERVER_URL as string | undefined
   )?.trim();
-  return serverUrl ? serverUrl.replace(/\/+$/, '') : '';
+  if (serverUrl) {
+    return serverUrl.replace(/\/+$/, '');
+  }
+  return import.meta.env.DEV ? '' : DEFAULT_PROD_SERVER_URL;
 }
 
 export function useGameSocket() {
@@ -88,13 +84,6 @@ export function useGameSocket() {
 
       const serverUrl = import.meta.env.VITE_SERVER_URL as string | undefined;
       const url = buildWebSocketUrl(serverUrl);
-
-      if (!url) {
-        wsRef.current?.close();
-        wsRef.current = null;
-        setStatus('unconfigured');
-        return;
-      }
 
       if (wsRef.current && wsRef.current.readyState <= WebSocket.OPEN) {
         wsRef.current.close();

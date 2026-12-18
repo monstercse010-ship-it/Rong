@@ -3,7 +3,7 @@ dist/
 *.tsbuildinfo
 .vercel
 .env
-.env.local
+*.local
 .env.*.local
 *.log
 .DS_Store

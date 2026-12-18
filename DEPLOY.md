@@ -1,56 +1,20 @@
 # Deploying Rong (Vercel Client + Render WebSocket Server)
 
-Rong uses a split architecture so WebSocket rooms and server timers stay authoritative across players on different networks:
+Rong uses a split deployment so rooms, timers, and bot turns remain authoritative on a persistent WebSocket server:
 
-- **Client (`client/`)**: React + Vite static app hosted on **Vercel**.
-- **Server (`server/`)**: Node.js + `ws` WebSocket server hosted on **Render**.
-
----
+- **Client (`client/`)**: React + Vite static app hosted on **Vercel** (`https://rong-ten.vercel.app`).
+- **Server (`server/`)**: Node.js + `ws` WebSocket server hosted on **Render** (`https://rong-server.onrender.com`).
 
 ## One-Time Setup
 
-### 1. Deploy the Server on Render
-1. Open Render Blueprint setup for the GitHub repo `monstercse010-ship-it/Rong` (`render.yaml` is at the repository root), or create a Web Service manually:
-   - **Branch**: `main`
-   - **Root Directory**: `.` (repository root, so `@rong/shared` builds cleanly)
-   - **Build Command**: `npm install --include=dev && npm run build -w shared && npm run build -w server`
-   - **Start Command**: `npm run start -w server`
-   - **Health Check Path**: `/health` (returns HTTP `200` `"ok"`)
-   - **Auto-Deploy**: **Yes** (on commit to `main`)
-2. Set Environment Variables on Render:
-   - `NODE_ENV` = `production`
-   - `CLIENT_ORIGIN` = `https://rong-ten.vercel.app` (no trailing slash)
-3. Copy your public Render URL (e.g., `https://rong-server.onrender.com`).
+1. **Render (`rong-server`)**: Connected to `monstercse010-ship-it/Rong` (`main`) via `render.yaml` with `healthCheckPath: /health`, `NODE_ENV=production`, and `CLIENT_ORIGIN` defaulting in code to `https://rong-ten.vercel.app`.
+2. **Vercel (`rong`)**: Connected to `monstercse010-ship-it/Rong` (`main`) using `npm run build -w shared && npm run build -w client`, `client/vercel.json` SPA rewrites, and `VITE_SERVER_URL` defaulting in code to `https://rong-server.onrender.com`.
 
-### 2. Configure and Deploy the Client on Vercel
-1. Connect Vercel project `rong` (`prj_NFdypfsHe6UthM1YgT61fQJlUDxY`) to GitHub repo `monstercse010-ship-it/Rong` on branch `main`:
-   - **Root Directory**: `client` (uses `client/vercel.json` for SPA routing) or `.` (uses root `vercel.json`)
-   - **Build Command**: `npm run build -w shared && npm run build -w client`
-   - **Output Directory**: `dist` (when Root Directory is `client`) or `client/dist` (when Root Directory is `.`)
-2. Set Environment Variable on Vercel (**Production** and **Preview**):
-   - `VITE_SERVER_URL` = your Render URL (e.g., `https://rong-server.onrender.com`, no trailing slash).
-   - Vite embeds `VITE_SERVER_URL` at build time and automatically converts `https://` to `wss://` (or `http://` to `ws://`).
-3. Trigger a production redeploy on Vercel so the bundle embeds `VITE_SERVER_URL`.
+## Automatic Deployment
 
----
-
-## Automatic Deployment Flow
-
-1. Make changes locally and verify:
-   ```bash
-   npm test
-   npm run build
-   ```
-2. Commit and push to `main`:
-   ```bash
-   git push origin main
-   ```
-3. **Vercel** automatically detects the push to `main` and builds & promotes the static client.
-4. **Render** automatically detects the push to `main`, builds `shared` + `server`, verifies `GET /health` returns `"ok"`, and restarts the WebSocket server.
-
----
+Every push to `main` automatically triggers **both** Vercel (client) and Render (server) to rebuild and redeploy without manual steps.
 
 ## Known Limits
 
-- **Render Free Tier Sleep**: Free Render instances sleep after ~15 minutes of inactivity. The first WebSocket connection can take ~30 seconds to wake the server; the client displays `"Connecting to server..."` and retries with exponential backoff (`1s`, `2s`, `4s`, `8s`, `15s`).
-- **In-Memory Rooms**: Active rooms and match state live in server memory, so a Render restart or redeploy clears active rooms.
+- **Render Free Tier Sleep**: Free Render instances sleep after inactivity; the first connection can take ~30 seconds. The client displays `"Connecting to server..."` and retries with exponential backoff (`1s`, `2s`, `4s`, `8s`, `15s`).
+- **In-Memory Rooms**: Active rooms are stored in server memory, so a server restart or redeploy clears active rooms.

@@ -379,9 +379,7 @@ export function LobbyScreen({
                 ? '● Online'
                 : status === 'connecting' || status === 'retrying'
                   ? 'Connecting to server...'
-                  : status === 'unconfigured'
-                    ? 'Server address not configured'
-                    : 'Offline'}
+                  : 'Offline'}
             </span>
             {(status === 'retrying' || status === 'disconnected') && (
               <button type="button" className="btn btn-sm" onClick={onReconnect}>
@@ -396,23 +394,6 @@ export function LobbyScreen({
             </button>
           </div>
         </div>
-
-        {status === 'unconfigured' && (
-          <div
-            role="alert"
-            className="panel-box"
-            style={{
-              marginBlockEnd: '1rem',
-              borderColor: 'var(--danger)',
-              background: 'rgba(127, 29, 29, 0.35)',
-            }}
-          >
-            <strong>Server address not configured</strong>
-            <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-              Set <code>VITE_SERVER_URL</code> in Vercel Project Settings and redeploy the client.
-            </span>
-          </div>
-        )}
 
         <div className="field-group" style={{ marginBlockEnd: '1rem' }}>
           <label htmlFor="player-name-input">Your Display Name</label>
@@ -485,9 +466,7 @@ export function LobbyScreen({
               </button>
               {status !== 'connected' && (
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  {status === 'unconfigured'
-                    ? 'Unavailable: Server address not configured'
-                    : 'Disabled: Connecting to server...'}
+                  Connecting to server...
                 </span>
               )}
             </div>
@@ -527,9 +506,7 @@ export function LobbyScreen({
                 </button>
                 {status !== 'connected' ? (
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    {status === 'unconfigured'
-                      ? 'Unavailable: Server address not configured'
-                      : 'Disabled: Connecting to server...'}
+                    Connecting to server...
                   </span>
                 ) : joinCode.trim().length < 4 ? (
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
