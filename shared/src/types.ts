@@ -1,0 +1,234 @@
+export type GameMode = 4 | 6;
+
+export type Suit = 'spade' | 'heart' | 'diamond' | 'club';
+
+export type Rank =
+  | '2'
+  | '3'
+  | '4'
+  | '5'
+  | '6'
+  | '7'
+  | '8'
+  | '9'
+  | '10'
+  | 'J'
+  | 'Q'
+  | 'K'
+  | 'A';
+
+export interface StandardCard {
+  id: string;
+  kind: 'standard';
+  suit: Suit;
+  rank: Rank;
+}
+
+export interface JokerCard {
+  id: 'joker-1' | 'joker-2';
+  kind: 'joker';
+  label: 'Joker 1' | 'Joker 2';
+}
+
+export type Card = StandardCard | JokerCard;
+
+export type TeamId = 0 | 1;
+
+export type SeatKind = 'human' | 'bot';
+
+export interface SeatInfo {
+  seatIndex: number;
+  team: TeamId;
+  kind: SeatKind;
+  name: string;
+  connected: boolean;
+  isHost: boolean;
+  cardCount: number;
+}
+
+export type GamePhase =
+  | 'lobby'
+  | 'bidding'
+  | 'trump_selection'
+  | 'playing'
+  | 'trick_resolution'
+  | 'round_result'
+  | 'match_over';
+
+export interface BidAction {
+  seatIndex: number;
+  bid: number | 'skip';
+}
+
+export interface PlayedCard {
+  seatIndex: number;
+  card: Card;
+}
+
+export interface TrickResolution {
+  trickNumber: number;
+  cards: PlayedCard[];
+  winnerSeatIndex: number | null;
+  winnerTeam: TeamId | null;
+  isVoid: boolean;
+  reason: 'joker' | 'last-trick-joker-clash' | 'trump' | 'led-suit';
+}
+
+export interface RoundSummary {
+  roundNumber: number;
+  voidReason: 'all_skipped' | null;
+  bidderSeatIndex: number | null;
+  biddingTeam: TeamId | null;
+  bidAmount: number | null;
+  trumpSuit: Suit | null;
+  teamTricks: [number, number];
+  bidMet: boolean | null;
+  scoreDeltas: [number, number];
+  teamTotalsAfter: [number, number];
+  lastTrickVoided: boolean;
+}
+
+export interface TurnDeadline {
+  seatIndex: number;
+  phase: 'bidding' | 'trump_selection' | 'playing';
+  expiresAtMs: number;
+  durationMs: number;
+}
+
+export interface RoomView {
+  roomCode: string;
+  mode: GameMode;
+  localHotseat: boolean;
+  phase: GamePhase;
+  roundNumber: number;
+  dealerSeatIndex: number;
+  seats: SeatInfo[];
+  mySeatIndex: number | null;
+  myHand: Card[];
+  legalCardIds: string[];
+  currentTurnSeatIndex: number | null;
+  turnDeadline: TurnDeadline | null;
+  highestBid: number | null;
+  highestBidderSeatIndex: number | null;
+  bidHistory: BidAction[];
+  trumpSuit: Suit | null;
+  trickNumber: number;
+  totalTricks: number;
+  currentTrick: PlayedCard[];
+  lastTrick: TrickResolution | null;
+  teamTricks: [number, number];
+  teamScores: [number, number];
+  roundHistory: RoundSummary[];
+  lastRoundSummary: RoundSummary | null;
+  matchWinnerTeam: TeamId | null;
+  statusMessage: string;
+}
+
+export type ClientMessage =
+  | {
+      type: 'create_room';
+      playerName: string;
+      mode: GameMode;
+      localHotseat?: boolean;
+    }
+  | {
+      type: 'join_room';
+      roomCode: string;
+      playerName: string;
+      reconnectToken?: string;
+    }
+  | {
+      type: 'reconnect_room';
+      roomCode: string;
+      reconnectToken: string;
+    }
+  | {
+      type: 'update_room_config';
+      mode?: GameMode;
+    }
+  | {
+      type: 'set_seat';
+      seatIndex: number;
+      kind: SeatKind;
+      name?: string;
+    }
+  | {
+      type: 'claim_seat';
+      seatIndex: number;
+    }
+  | {
+      type: 'start_match';
+    }
+  | {
+      type: 'place_bid';
+      bid: number | 'skip';
+      asSeatIndex?: number;
+    }
+  | {
+      type: 'select_trump';
+      suit: Suit;
+      asSeatIndex?: number;
+    }
+  | {
+      type: 'play_card';
+      cardId: string;
+      asSeatIndex?: number;
+    }
+  | {
+      type: 'next_round';
+    }
+  | {
+      type: 'rematch';
+    }
+  | {
+      type: 'leave_room';
+    };
+
+export type ServerMessage =
+  | {
+      type: 'room_joined';
+      roomCode: string;
+      reconnectToken: string;
+      seatIndex: number;
+    }
+  | {
+      type: 'state_update';
+      state: RoomView;
+    }
+  | {
+      type: 'error';
+      message: string;
+    };
+
+export interface GlobalPlayerStat {
+  playerName: string;
+  matchesPlayed: number;
+  matchesWon: number;
+  totalPoints: number;
+  updatedAt: string;
+}
+
+export interface MatchPlayerEntry {
+  seatIndex: number;
+  team: TeamId;
+  kind: SeatKind;
+  name: string;
+}
+
+export interface RecentMatchRecord {
+  id: string;
+  roomCode: string;
+  mode: GameMode;
+  winnerTeam: TeamId;
+  team0Score: number;
+  team1Score: number;
+  roundsPlayed: number;
+  players: MatchPlayerEntry[];
+  createdAt: string;
+}
+
+export interface LeaderboardPayload {
+  configured: boolean;
+  players: GlobalPlayerStat[];
+  recentMatches: RecentMatchRecord[];
+}

@@ -1,0 +1,170 @@
+import { RANK_VALUES } from './deck.js';
+import type {
+  Card,
+  GameMode,
+  PlayedCard,
+  StandardCard,
+  Suit,
+  TeamId,
+} from './types.js';
+
+export const VALID_BIDS = [5, 6, 7, 8, 9] as const;
+
+export const BID_TURN_MS = 10_000;
+export const TRUMP_SELECTION_MS = 15_000;
+export const PLAY_TURN_MS = 10_000;
+export const TARGET_WIN_SCORE = 21;
+export const TARGET_LOSS_SCORE = -21;
+
+export function getTeamForSeat(seatIndex: number): TeamId {
+  return (seatIndex % 2 === 0 ? 0 : 1) as TeamId;
+}
+
+export function getTotalTricksPerRound(mode: GameMode): number {
+  return mode === 6 ? 9 : 13;
+}
+
+export function getValidBids(highestBid: number | null): number[] {
+  if (highestBid === null) {
+    return [...VALID_BIDS];
+  }
+  return VALID_BIDS.filter((bid) => bid > highestBid);
+}
+
+export function getLedSuit(currentTrick: readonly PlayedCard[]): Suit | null {
+  if (currentTrick.length === 0) {
+    return null;
+  }
+  const firstCard = currentTrick[0].card;
+  return firstCard.kind === 'standard' ? firstCard.suit : null;
+}
+
+export function getLegalMoves(
+  hand: readonly Card[],
+  currentTrick: readonly PlayedCard[],
+): Card[] {
+  if (currentTrick.length === 0) {
+    return [...hand];
+  }
+
+  const ledSuit = getLedSuit(currentTrick);
+  // If a Joker led the trick, there is no suit to follow; any card is legal.
+  if (ledSuit === null) {
+    return [...hand];
+  }
+
+  const matchingSuitCards = hand.filter(
+    (card) => card.kind === 'standard' && card.suit === ledSuit,
+  );
+
+  if (matchingSuitCards.length > 0) {
+    // Must follow led suit OR play a Joker ("wish").
+    const jokers = hand.filter((card) => card.kind === 'joker');
+    return [...matchingSuitCards, ...jokers];
+  }
+
+  // No card of the led suit -> may play any card (trump or off-suit or Joker).
+  return [...hand];
+}
+
+export interface TrickEvaluation {
+  winnerSeatIndex: number | null;
+  winnerTeam: TeamId | null;
+  isVoid: boolean;
+  reason: 'joker' | 'last-trick-joker-clash' | 'trump' | 'led-suit';
+}
+
+export function determineTrickWinner(
+  trick: readonly PlayedCard[],
+  trumpSuit: Suit,
+  isLastTrick: boolean,
+): TrickEvaluation {
+  if (trick.length === 0) {
+    throw new Error('Cannot determine winner of an empty trick.');
+  }
+
+  const jokerPlays = trick.filter((play) => play.card.kind === 'joker');
+
+  if (isLastTrick && jokerPlays.length >= 2) {
+    return {
+      winnerSeatIndex: null,
+      winnerTeam: null,
+      isVoid: true,
+      reason: 'last-trick-joker-clash',
+    };
+  }
+
+  if (jokerPlays.length >= 1) {
+    const firstJoker = jokerPlays[0];
+    return {
+      winnerSeatIndex: firstJoker.seatIndex,
+      winnerTeam: getTeamForSeat(firstJoker.seatIndex),
+      isVoid: false,
+      reason: 'joker',
+    };
+  }
+
+  const standardPlays = trick as ReadonlyArray<{
+    seatIndex: number;
+    card: StandardCard;
+  }>;
+
+  const trumpPlays = standardPlays.filter((play) => play.card.suit === trumpSuit);
+  if (trumpPlays.length > 0) {
+    const bestTrump = pickHighestRanked(trumpPlays);
+    return {
+      winnerSeatIndex: bestTrump.seatIndex,
+      winnerTeam: getTeamForSeat(bestTrump.seatIndex),
+      isVoid: false,
+      reason: 'trump',
+    };
+  }
+
+  const ledSuit = standardPlays[0].card.suit;
+  const ledSuitPlays = standardPlays.filter((play) => play.card.suit === ledSuit);
+  const bestLed = pickHighestRanked(ledSuitPlays);
+  return {
+    winnerSeatIndex: bestLed.seatIndex,
+    winnerTeam: getTeamForSeat(bestLed.seatIndex),
+    isVoid: false,
+    reason: 'led-suit',
+  };
+}
+
+function pickHighestRanked(
+  plays: ReadonlyArray<{ seatIndex: number; card: StandardCard }>,
+): { seatIndex: number; card: StandardCard } {
+  let best = plays[0];
+  for (let i = 1; i < plays.length; i += 1) {
+    if (RANK_VALUES[plays[i].card.rank] > RANK_VALUES[best.card.rank]) {
+      best = plays[i];
+    }
+  }
+  return best;
+}
+
+export interface RoundScoreOutcome {
+  bidMet: boolean;
+  scoreDeltas: [number, number];
+}
+
+export function computeRoundScore(
+  biddingTeam: TeamId,
+  bidAmount: number,
+  teamTricks: readonly [number, number],
+): RoundScoreOutcome {
+  const bidMet = teamTricks[biddingTeam] >= bidAmount;
+  const delta = bidMet ? bidAmount : -bidAmount;
+  const scoreDeltas: [number, number] = biddingTeam === 0 ? [delta, 0] : [0, delta];
+  return { bidMet, scoreDeltas };
+}
+
+export function checkMatchWinner(teamScores: readonly [number, number]): TeamId | null {
+  if (teamScores[0] >= TARGET_WIN_SCORE || teamScores[1] <= TARGET_LOSS_SCORE) {
+    return 0;
+  }
+  if (teamScores[1] >= TARGET_WIN_SCORE || teamScores[0] <= TARGET_LOSS_SCORE) {
+    return 1;
+  }
+  return null;
+}
