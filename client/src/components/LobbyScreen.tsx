@@ -246,9 +246,13 @@ export function LobbyScreen({
             <span className="hud-pill">
               {status === 'connected'
                 ? '● Live Server'
-                : status === 'connecting'
-                  ? 'Connecting...'
-                  : 'Offline'}
+                : status === 'realtime'
+                  ? '● Supabase Realtime'
+                  : status === 'local'
+                    ? '● Local Mode (Bots / Pass & Play)'
+                    : status === 'connecting'
+                      ? 'Connecting...'
+                      : 'Offline'}
             </span>
             {status === 'disconnected' && (
               <button type="button" className="btn btn-sm" onClick={onReconnect}>
@@ -339,7 +343,7 @@ export function LobbyScreen({
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={status !== 'connected'}
+              disabled={status === 'connecting' || status === 'disconnected'}
               style={{ marginBlockStart: 'auto' }}
             >
               Create Room
@@ -375,7 +379,10 @@ export function LobbyScreen({
             <button
               type="submit"
               className="btn btn-secondary"
-              disabled={status !== 'connected' || joinCode.trim().length < 4}
+              disabled={
+                (status !== 'connected' && status !== 'realtime') ||
+                joinCode.trim().length < 4
+              }
               style={{ marginBlockStart: 'auto' }}
             >
               Join Room
