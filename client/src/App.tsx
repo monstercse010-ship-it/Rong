@@ -18,13 +18,14 @@ export function App() {
     joinRoom,
     updateMode,
     setSeat,
+    fillBots,
     claimSeat,
     startMatch,
     placeBid,
     selectTrump,
     playCard,
     nextRound,
-    rematch,
+    playAgain,
     leaveRoom,
   } = useGameSocket();
 
@@ -53,6 +54,7 @@ export function App() {
           onJoinRoom={joinRoom}
           onUpdateMode={updateMode}
           onSetSeat={setSeat}
+          onFillBots={fillBots}
           onClaimSeat={claimSeat}
           onStartMatch={startMatch}
           onLeaveRoom={leaveRoom}
@@ -84,7 +86,7 @@ export function App() {
           matchWinnerTeam={roomView.matchWinnerTeam}
           isHost={Boolean(mySeat?.isHost)}
           onNextRound={nextRound}
-          onRematch={rematch}
+          onPlayAgain={playAgain}
           onLeave={leaveRoom}
         />
       )}

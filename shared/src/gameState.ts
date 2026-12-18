@@ -1,0 +1,367 @@
+import { dealHands } from './deck.js';
+import { chooseBotCard, chooseBotTrump } from './bot.js';
+import {
+  VALID_BIDS,
+  checkMatchWinner,
+  computeRoundScore,
+  determineTrickWinner,
+  getLegalMoves,
+  getTeamForSeat,
+  getTotalTricksPerRound,
+} from './rules.js';
+import type {
+  BidAction,
+  Card,
+  GameMode,
+  PlayedCard,
+  RoundSummary,
+  Suit,
+  TeamId,
+  TrickResolution,
+} from './types.js';
+
+export type PurePhase =
+  | 'bidding'
+  | 'trump_selection'
+  | 'playing'
+  | 'round_result'
+  | 'match_over';
+
+export interface PureMatchState {
+  mode: GameMode;
+  phase: PurePhase;
+  roundNumber: number;
+  dealerSeatIndex: number;
+  hands: Card[][];
+  currentTurnSeatIndex: number | null;
+  highestBid: number | null;
+  highestBidderSeatIndex: number | null;
+  bidHistory: BidAction[];
+  trumpSuit: Suit | null;
+  trickNumber: number;
+  currentTrick: PlayedCard[];
+  playedCards: Card[];
+  lastTrick: TrickResolution | null;
+  lastTrickVoided: boolean;
+  teamTricks: [number, number];
+  teamScores: [number, number];
+  roundHistory: RoundSummary[];
+  matchWinnerTeam: TeamId | null;
+  redealCount: number;
+}
+
+export function createPureMatchState(
+  mode: GameMode,
+  initialScores: [number, number] = [0, 0],
+  rng: () => number = Math.random,
+): PureMatchState {
+  const base: PureMatchState = {
+    mode,
+    phase: 'round_result',
+    roundNumber: 0,
+    dealerSeatIndex: mode - 1,
+    hands: [],
+    currentTurnSeatIndex: null,
+    highestBid: null,
+    highestBidderSeatIndex: null,
+    bidHistory: [],
+    trumpSuit: null,
+    trickNumber: 0,
+    currentTrick: [],
+    playedCards: [],
+    lastTrick: null,
+    lastTrickVoided: false,
+    teamTricks: [0, 0],
+    teamScores: [...initialScores] as [number, number],
+    roundHistory: [],
+    matchWinnerTeam: null,
+    redealCount: 0,
+  };
+  return startPureRound(base, rng);
+}
+
+export function startPureRound(
+  state: PureMatchState,
+  rng: () => number = Math.random,
+): PureMatchState {
+  const nextDealer =
+    state.roundNumber === 0 && state.redealCount === 0
+      ? state.mode - 1
+      : (state.dealerSeatIndex + 1) % state.mode;
+  const firstBidder = (nextDealer + 1) % state.mode;
+
+  return {
+    ...state,
+    phase: 'bidding',
+    roundNumber: state.roundNumber + 1,
+    dealerSeatIndex: nextDealer,
+    hands: dealHands(state.mode, rng),
+    currentTurnSeatIndex: firstBidder,
+    highestBid: null,
+    highestBidderSeatIndex: null,
+    bidHistory: [],
+    trumpSuit: null,
+    trickNumber: 0,
+    currentTrick: [],
+    playedCards: [],
+    lastTrick: null,
+    lastTrickVoided: false,
+    teamTricks: [0, 0],
+  };
+}
+
+export function applyPureBid(
+  state: PureMatchState,
+  seatIndex: number,
+  bid: number | 'pass',
+  rng: () => number = Math.random,
+): PureMatchState {
+  if (state.phase !== 'bidding') {
+    throw new Error('Cannot place bid outside bidding phase.');
+  }
+  if (state.currentTurnSeatIndex !== seatIndex) {
+    throw new Error(`Not seat ${seatIndex}'s turn to bid.`);
+  }
+
+  let nextHighestBid = state.highestBid;
+  let nextHighestBidder = state.highestBidderSeatIndex;
+
+  if (bid !== 'pass') {
+    if (
+      !VALID_BIDS.includes(bid as (typeof VALID_BIDS)[number]) ||
+      (state.highestBid !== null && bid <= state.highestBid)
+    ) {
+      throw new Error(`Invalid bid ${bid}.`);
+    }
+    nextHighestBid = bid;
+    nextHighestBidder = seatIndex;
+  }
+
+  const nextHistory: BidAction[] = [
+    ...state.bidHistory,
+    { seatIndex, bid: bid === 'pass' ? 'skip' : bid },
+  ];
+
+  if (nextHistory.length >= state.mode) {
+    if (nextHighestBidder === null || nextHighestBid === null) {
+      // Everyone passed: current round is void, earlier scores stay, and cards are redealt.
+      const voidSummary: RoundSummary = {
+        roundNumber: state.roundNumber,
+        voidReason: 'all_skipped',
+        bidderSeatIndex: null,
+        biddingTeam: null,
+        bidAmount: null,
+        trumpSuit: null,
+        teamTricks: [0, 0],
+        bidMet: null,
+        scoreDeltas: [0, 0],
+        teamTotalsAfter: [...state.teamScores] as [number, number],
+        lastTrickVoided: false,
+      };
+      const voidedState: PureMatchState = {
+        ...state,
+        highestBid: null,
+        highestBidderSeatIndex: null,
+        bidHistory: nextHistory,
+        roundHistory: [...state.roundHistory, voidSummary],
+        redealCount: state.redealCount + 1,
+      };
+      return startPureRound(voidedState, rng);
+    }
+
+    return {
+      ...state,
+      phase: 'trump_selection',
+      highestBid: nextHighestBid,
+      highestBidderSeatIndex: nextHighestBidder,
+      bidHistory: nextHistory,
+      currentTurnSeatIndex: nextHighestBidder,
+    };
+  }
+
+  return {
+    ...state,
+    highestBid: nextHighestBid,
+    highestBidderSeatIndex: nextHighestBidder,
+    bidHistory: nextHistory,
+    currentTurnSeatIndex: (seatIndex + 1) % state.mode,
+  };
+}
+
+export function applyPureBidTimeout(
+  state: PureMatchState,
+  rng: () => number = Math.random,
+): PureMatchState {
+  if (state.phase !== 'bidding' || state.currentTurnSeatIndex === null) {
+    throw new Error('No active bidding turn.');
+  }
+  return applyPureBid(state, state.currentTurnSeatIndex, 'pass', rng);
+}
+
+export function applyPureTrumpChoice(
+  state: PureMatchState,
+  seatIndex: number,
+  suit: Suit,
+): PureMatchState {
+  if (state.phase !== 'trump_selection') {
+    throw new Error('Cannot select trump outside trump_selection phase.');
+  }
+  if (state.currentTurnSeatIndex !== seatIndex) {
+    throw new Error('Only the highest bidder can select trump.');
+  }
+  return {
+    ...state,
+    phase: 'playing',
+    trumpSuit: suit,
+    trickNumber: 1,
+    currentTrick: [],
+    currentTurnSeatIndex: seatIndex,
+  };
+}
+
+export function applyPureTrumpTimeout(state: PureMatchState): PureMatchState {
+  if (state.phase !== 'trump_selection' || state.currentTurnSeatIndex === null) {
+    throw new Error('No active trump selection turn.');
+  }
+  const seatIndex = state.currentTurnSeatIndex;
+  // On 15s timeout, pick the suit the player holds the most cards in.
+  const mostHeldSuit = chooseBotTrump(state.hands[seatIndex], 'medium', state.mode);
+  return applyPureTrumpChoice(state, seatIndex, mostHeldSuit);
+}
+
+export function applyPureCardPlay(
+  state: PureMatchState,
+  seatIndex: number,
+  cardId: string,
+): PureMatchState {
+  if (state.phase !== 'playing') {
+    throw new Error('Cannot play a card outside playing phase.');
+  }
+  if (state.currentTurnSeatIndex !== seatIndex) {
+    throw new Error(`Not seat ${seatIndex}'s turn to play.`);
+  }
+
+  const hand = state.hands[seatIndex];
+  const legal = getLegalMoves(hand, state.currentTrick);
+  const chosen = legal.find((c) => c.id === cardId);
+  if (!chosen) {
+    throw new Error(`Card "${cardId}" is not a legal play.`);
+  }
+
+  const nextHands = state.hands.map((h, idx) =>
+    idx === seatIndex ? h.filter((c) => c.id !== cardId) : h,
+  );
+  const nextTrick: PlayedCard[] = [...state.currentTrick, { seatIndex, card: chosen }];
+  const nextPlayedCards: Card[] = [...state.playedCards, chosen];
+
+  if (nextTrick.length < state.mode) {
+    return {
+      ...state,
+      hands: nextHands,
+      currentTrick: nextTrick,
+      playedCards: nextPlayedCards,
+      currentTurnSeatIndex: (seatIndex + 1) % state.mode,
+    };
+  }
+
+  const totalTricks = getTotalTricksPerRound(state.mode);
+  const isLastTrick = state.trickNumber === totalTricks;
+  const evalRes = determineTrickWinner(nextTrick, state.trumpSuit!, isLastTrick);
+
+  const resolution: TrickResolution = {
+    trickNumber: state.trickNumber,
+    cards: nextTrick,
+    winnerSeatIndex: evalRes.winnerSeatIndex,
+    winnerTeam: evalRes.winnerTeam,
+    isVoid: evalRes.isVoid,
+    reason: evalRes.reason,
+  };
+
+  const nextTeamTricks: [number, number] = [...state.teamTricks] as [number, number];
+  if (!evalRes.isVoid && evalRes.winnerTeam !== null) {
+    nextTeamTricks[evalRes.winnerTeam] += 1;
+  }
+  const nextLastVoided = state.lastTrickVoided || evalRes.isVoid;
+
+  if (state.trickNumber < totalTricks) {
+    return {
+      ...state,
+      hands: nextHands,
+      trickNumber: state.trickNumber + 1,
+      currentTrick: [],
+      playedCards: nextPlayedCards,
+      lastTrick: resolution,
+      lastTrickVoided: nextLastVoided,
+      teamTricks: nextTeamTricks,
+      currentTurnSeatIndex: evalRes.winnerSeatIndex ?? state.highestBidderSeatIndex,
+    };
+  }
+
+  const biddingTeam = getTeamForSeat(state.highestBidderSeatIndex!);
+  const bidAmount = state.highestBid!;
+  const { bidMet, scoreDeltas } = computeRoundScore(
+    biddingTeam,
+    bidAmount,
+    nextTeamTricks,
+  );
+  const nextScores: [number, number] = [
+    state.teamScores[0] + scoreDeltas[0],
+    state.teamScores[1] + scoreDeltas[1],
+  ];
+
+  const summary: RoundSummary = {
+    roundNumber: state.roundNumber,
+    voidReason: null,
+    bidderSeatIndex: state.highestBidderSeatIndex,
+    biddingTeam,
+    bidAmount,
+    trumpSuit: state.trumpSuit,
+    teamTricks: nextTeamTricks,
+    bidMet,
+    scoreDeltas,
+    teamTotalsAfter: nextScores,
+    lastTrickVoided: nextLastVoided,
+  };
+
+  const winner = checkMatchWinner(nextScores);
+  return {
+    ...state,
+    phase: winner !== null ? 'match_over' : 'round_result',
+    hands: nextHands,
+    currentTrick: [],
+    playedCards: nextPlayedCards,
+    lastTrick: resolution,
+    lastTrickVoided: nextLastVoided,
+    teamTricks: nextTeamTricks,
+    teamScores: nextScores,
+    roundHistory: [...state.roundHistory, summary],
+    currentTurnSeatIndex: null,
+    matchWinnerTeam: winner,
+  };
+}
+
+export function applyPurePlayTimeout(
+  state: PureMatchState,
+  rng: () => number = Math.random,
+): PureMatchState {
+  if (state.phase !== 'playing' || state.currentTurnSeatIndex === null) {
+    throw new Error('No active card play turn.');
+  }
+  const seatIndex = state.currentTurnSeatIndex;
+  // On 10s card-play timeout, choose the best legal card using High-level bot logic.
+  const bestLegal = chooseBotCard({
+    hand: state.hands[seatIndex],
+    currentTrick: state.currentTrick,
+    trumpSuit: state.trumpSuit!,
+    seatIndex,
+    mode: state.mode,
+    trickNumber: state.trickNumber,
+    teamTricks: state.teamTricks,
+    biddingTeam: getTeamForSeat(state.highestBidderSeatIndex!),
+    bidAmount: state.highestBid!,
+    difficulty: 'high',
+    playedCards: state.playedCards,
+    rng,
+  });
+  return applyPureCardPlay(state, seatIndex, bestLegal.id);
+}

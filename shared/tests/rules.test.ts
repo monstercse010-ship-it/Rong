@@ -1,17 +1,24 @@
 import { describe, expect, it } from 'vitest';
 import {
+  applyPureBid,
+  applyPureBidTimeout,
+  applyPureCardPlay,
+  applyPurePlayTimeout,
+  applyPureTrumpTimeout,
   chooseBotBid,
   chooseBotCard,
   chooseBotTrump,
   checkMatchWinner,
   computeRoundScore,
   createDeck,
+  createPureMatchState,
   dealHands,
   determineTrickWinner,
   getLegalMoves,
   getValidBids,
   type Card,
   type PlayedCard,
+  type PureMatchState,
 } from '@rong/shared';
 
 const std = (suit: 'spade' | 'heart' | 'diamond' | 'club', rank: Card['kind'] extends never ? never : '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K' | 'A'): Card => ({
@@ -197,8 +204,8 @@ describe('Bidding, Dak Purno scoring, and match win conditions', () => {
   });
 });
 
-describe('Bot strategy sanity checks', () => {
-  it('picks the suit with the most cards as trump', () => {
+describe('Bot difficulty levels (Easy, Medium, High)', () => {
+  it('picks the suit with the most cards as trump for easy/medium and maximizes expected tricks for high', () => {
     const hand: Card[] = [
       std('heart', 'A'),
       std('heart', 'K'),
@@ -208,14 +215,15 @@ describe('Bot strategy sanity checks', () => {
       std('club', '10'),
       joker1,
     ];
-    expect(chooseBotTrump(hand)).toBe('heart');
+    expect(chooseBotTrump(hand, 'easy')).toBe('heart');
+    expect(chooseBotTrump(hand, 'medium')).toBe('heart');
+    expect(chooseBotTrump(hand, 'high')).toBe('heart');
   });
 
-  it('chooses a legal bid or skip and a legal card play', () => {
+  it('chooses only legal moves across all 3 bot levels (lead, follow suit, void, and Joker present)', () => {
     const hand: Card[] = [
       std('spade', 'A'),
       std('spade', 'K'),
-      std('spade', 'Q'),
       std('spade', '9'),
       std('heart', 'A'),
       joker1,
@@ -223,12 +231,50 @@ describe('Bot strategy sanity checks', () => {
       std('diamond', '4'),
       std('diamond', '2'),
     ];
-    const bid = chooseBotBid(hand, null, 6);
-    expect(bid === 'skip' || (bid >= 5 && bid <= 9)).toBe(true);
 
-    const card = chooseBotCard({
+    const scenarios: PlayedCard[][] = [
+      [], // leading
+      [{ seatIndex: 0, card: std('diamond', 'K') }], // must follow diamond or play Joker
+      [{ seatIndex: 0, card: std('club', 'Q') }], // must follow club or play Joker
+      [{ seatIndex: 0, card: std('heart', '10') }], // holding Ace of hearts or Joker
+      [{ seatIndex: 0, card: joker2 }], // Joker led -> any card legal
+    ];
+
+    for (const difficulty of ['easy', 'medium', 'high'] as const) {
+      const bid = chooseBotBid(hand, null, 6, difficulty);
+      expect(bid === 'skip' || (bid >= 5 && bid <= 9)).toBe(true);
+
+      for (const trick of scenarios) {
+        const chosen = chooseBotCard({
+          hand,
+          currentTrick: trick,
+          trumpSuit: 'spade',
+          seatIndex: 1,
+          mode: 6,
+          trickNumber: 3,
+          teamTricks: [1, 1],
+          biddingTeam: 0,
+          bidAmount: 5,
+          difficulty,
+          playedCards: [std('diamond', 'A')],
+        });
+        const legalIds = getLegalMoves(hand, trick).map((c) => c.id);
+        expect(legalIds).toContain(chosen.id);
+      }
+    }
+  });
+
+  it('medium bot wins cheaply with the lowest winning card instead of overspending trump/Ace', () => {
+    const hand: Card[] = [
+      std('diamond', 'J'),
+      std('diamond', 'Q'),
+      std('diamond', 'A'),
+      joker1,
+    ];
+    const trick: PlayedCard[] = [{ seatIndex: 0, card: std('diamond', '10') }];
+    const chosen = chooseBotCard({
       hand,
-      currentTrick: [{ seatIndex: 0, card: std('diamond', 'K') }],
+      currentTrick: trick,
       trumpSuit: 'spade',
       seatIndex: 1,
       mode: 6,
@@ -236,10 +282,136 @@ describe('Bot strategy sanity checks', () => {
       teamTricks: [0, 0],
       biddingTeam: 0,
       bidAmount: 5,
+      difficulty: 'medium',
     });
-    const legalIds = getLegalMoves(hand, [
-      { seatIndex: 0, card: std('diamond', 'K') },
-    ]).map((c) => c.id);
-    expect(legalIds).toContain(card.id);
+    expect(chosen.id).toBe('diamond-J');
+  });
+
+  it('high bot saves Joker when partner is already securely winning the trick', () => {
+    const hand: Card[] = [
+      std('diamond', '4'),
+      joker1,
+    ];
+    const trick: PlayedCard[] = [
+      { seatIndex: 0, card: std('diamond', '7') },
+      { seatIndex: 1, card: joker2 }, // teammate (seat 1 & 3 are both Team B) is winning
+      { seatIndex: 2, card: std('diamond', '9') },
+    ];
+    const chosen = chooseBotCard({
+      hand,
+      currentTrick: trick,
+      trumpSuit: 'spade',
+      seatIndex: 3,
+      mode: 4,
+      trickNumber: 13,
+      teamTricks: [6, 6],
+      biddingTeam: 1,
+      bidAmount: 7,
+      difficulty: 'high',
+    });
+    expect(chosen.id).toBe('diamond-4');
+  });
+});
+
+describe('Pure round transitions: all-pass redeal and timeouts', () => {
+  it('voids the round, preserves earlier scores, and redeals when all players pass', () => {
+    let state = createPureMatchState(6, [11, -5]);
+    const initialHandsSnapshot = state.hands.map((h) => h.map((c) => c.id));
+    expect(state.roundNumber).toBe(1);
+    expect(state.phase).toBe('bidding');
+
+    for (let i = 0; i < 6; i += 1) {
+      state = applyPureBid(state, state.currentTurnSeatIndex!, 'pass');
+    }
+
+    expect(state.phase).toBe('bidding');
+    expect(state.roundNumber).toBe(2);
+    expect(state.redealCount).toBe(1);
+    expect(state.teamScores).toEqual([11, -5]);
+    expect(state.roundHistory).toHaveLength(1);
+    expect(state.roundHistory[0].voidReason).toBe('all_skipped');
+    expect(state.hands).toHaveLength(6);
+    for (const hand of state.hands) {
+      expect(hand).toHaveLength(9);
+    }
+    expect(state.hands.map((h) => h.map((c) => c.id))).not.toEqual(initialHandsSnapshot);
+  });
+
+  it('handles bid timeout (auto-pass), trump timeout (most-held suit), and play timeout (High-bot legal card)', () => {
+    let state = createPureMatchState(4);
+    state = applyPureBid(state, state.currentTurnSeatIndex!, 6);
+    // Remaining 3 seats time out -> auto-pass
+    state = applyPureBidTimeout(state);
+    state = applyPureBidTimeout(state);
+    state = applyPureBidTimeout(state);
+
+    expect(state.phase).toBe('trump_selection');
+    expect(state.highestBid).toBe(6);
+    expect(state.highestBidderSeatIndex).toBe(0);
+
+    const expectedMostHeldSuit = chooseBotTrump(state.hands[0], 'medium', 4);
+    // Trump selection times out -> suit with most cards in hand is chosen and highest bidder leads
+    state = applyPureTrumpTimeout(state);
+    expect(state.phase).toBe('playing');
+    expect(state.trumpSuit).toBe(expectedMostHeldSuit);
+    expect(state.currentTurnSeatIndex).toBe(0);
+
+    const legalBefore = getLegalMoves(state.hands[0], state.currentTrick).map((c) => c.id);
+    // Play times out -> High-level bot chooses a legal card and turn advances
+    state = applyPurePlayTimeout(state);
+    expect(state.currentTrick).toHaveLength(1);
+    expect(legalBefore).toContain(state.currentTrick[0].card.id);
+    expect(state.currentTurnSeatIndex).toBe(1);
+  });
+
+  it('voids the 13th (last) trick in 4-player mode when both Jokers clash and scores only the first 12 tricks', () => {
+    let state: PureMatchState = {
+      mode: 4,
+      phase: 'playing',
+      roundNumber: 1,
+      dealerSeatIndex: 3,
+      hands: [
+        [std('heart', 'A')],
+        [joker1],
+        [joker2],
+        [std('spade', 'K')],
+      ],
+      currentTurnSeatIndex: 0,
+      highestBid: 7,
+      highestBidderSeatIndex: 0,
+      bidHistory: [
+        { seatIndex: 0, bid: 7 },
+        { seatIndex: 1, bid: 'skip' },
+        { seatIndex: 2, bid: 'skip' },
+        { seatIndex: 3, bid: 'skip' },
+      ],
+      trumpSuit: 'spade',
+      trickNumber: 13,
+      currentTrick: [],
+      playedCards: [],
+      lastTrick: null,
+      lastTrickVoided: false,
+      teamTricks: [6, 6], // 12 tricks played before the 13th
+      teamScores: [0, 0],
+      roundHistory: [],
+      matchWinnerTeam: null,
+      redealCount: 0,
+    };
+
+    state = applyPureCardPlay(state, 0, 'heart-A');
+    state = applyPureCardPlay(state, 1, 'joker-1');
+    state = applyPureCardPlay(state, 2, 'joker-2');
+    state = applyPureCardPlay(state, 3, 'spade-K');
+
+    expect(state.phase).toBe('round_result');
+    expect(state.lastTrick?.trickNumber).toBe(13);
+    expect(state.lastTrick?.isVoid).toBe(true);
+    expect(state.lastTrick?.reason).toBe('last-trick-joker-clash');
+    expect(state.lastTrickVoided).toBe(true);
+    // 13th trick was void -> Team A stays at 6 tricks (misses bid of 7 -> -7, Team B -> 0)
+    expect(state.teamTricks).toEqual([6, 6]);
+    expect(state.teamScores).toEqual([-7, 0]);
+    expect(state.roundHistory[0].bidMet).toBe(false);
+    expect(state.roundHistory[0].scoreDeltas).toEqual([-7, 0]);
   });
 });

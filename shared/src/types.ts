@@ -34,12 +34,18 @@ export type Card = StandardCard | JokerCard;
 
 export type TeamId = 0 | 1;
 
-export type SeatKind = 'human' | 'bot';
+export type SeatKind = 'human' | 'bot' | 'empty';
+
+export type BotDifficulty = 'easy' | 'medium' | 'high';
+
+export type SeatStatus = 'empty' | 'joined' | 'ready' | 'bot' | 'offline';
 
 export interface SeatInfo {
   seatIndex: number;
   team: TeamId;
   kind: SeatKind;
+  botDifficulty?: BotDifficulty;
+  status: SeatStatus;
   name: string;
   connected: boolean;
   isHost: boolean;
@@ -97,6 +103,7 @@ export interface TurnDeadline {
 
 export interface RoomView {
   roomCode: string;
+  roomName: string;
   mode: GameMode;
   localHotseat: boolean;
   phase: GamePhase;
@@ -128,6 +135,7 @@ export type ClientMessage =
   | {
       type: 'create_room';
       playerName: string;
+      roomName?: string;
       mode: GameMode;
       localHotseat?: boolean;
     }
@@ -151,6 +159,11 @@ export type ClientMessage =
       seatIndex: number;
       kind: SeatKind;
       name?: string;
+      botDifficulty?: BotDifficulty;
+    }
+  | {
+      type: 'fill_bots';
+      botDifficulty?: BotDifficulty;
     }
   | {
       type: 'claim_seat';

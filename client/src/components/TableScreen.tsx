@@ -2,12 +2,15 @@ import { useEffect, useState } from 'react';
 import {
   SUITS,
   determineTrickWinner,
+  getLegalMoves,
   getValidBids,
   type RoomView,
   type Suit,
   type TurnDeadline,
 } from '@rong/shared';
-import { PlayingCard, SUIT_INFO } from './PlayingCard';
+import { Card, SUIT_META } from './Card';
+import { CardBackFan, SeatAvatar } from './SeatAvatar';
+import { getOvalSlotClass } from './LobbyScreen';
 
 function useCountdown(deadline: TurnDeadline | null): {
   secondsLeft: number;
@@ -34,9 +37,9 @@ function useCountdown(deadline: TurnDeadline | null): {
 
 interface TableScreenProps {
   room: RoomView;
-  onPlaceBid: (bid: number | 'skip', asSeatIndex?: number) => void;
-  onSelectTrump: (suit: Suit, asSeatIndex?: number) => void;
-  onPlayCard: (cardId: string, asSeatIndex?: number) => void;
+  onPlaceBid: (bid: number | 'skip') => void;
+  onSelectTrump: (suit: Suit) => void;
+  onPlayCard: (cardId: string) => void;
   onOpenLeaderboard: () => void;
   onOpenRules: () => void;
   onLeaveRoom: () => void;
@@ -57,19 +60,29 @@ export function TableScreen({
   const mySeat = room.seats[mySeatIndex];
   const isMyTurn = room.currentTurnSeatIndex === mySeatIndex;
 
-  // In local Pass & Play with >1 human, hide hand behind a privacy curtain until revealed.
-  const humanCount = room.seats.filter((s) => s.kind === 'human').length;
-  const needsPrivacyCurtain = room.localHotseat && humanCount > 1 && isMyTurn;
-  const turnKey = `${room.roundNumber}-${room.phase}-${room.trickNumber}-${mySeatIndex}`;
-  const [revealedKey, setRevealedKey] = useState<string>('');
-  const isHandHidden = needsPrivacyCurtain && revealedKey !== turnKey;
+  const validBids = getValidBids(room.highestBid);
+  const [selectedBid, setSelectedBid] = useState<number | null>(
+    validBids[0] ?? null,
+  );
 
-  // Order other seats clockwise starting from mySeatIndex + 1
-  const otherSeats = [];
-  for (let offset = 1; offset < room.mode; offset += 1) {
-    const idx = (mySeatIndex + offset) % room.mode;
-    otherSeats.push(room.seats[idx]);
-  }
+  useEffect(() => {
+    if (!isMyTurn || room.phase !== 'bidding') {
+      setSelectedBid(null);
+    } else if (
+      validBids.length > 0 &&
+      (selectedBid === null || !validBids.includes(selectedBid))
+    ) {
+      setSelectedBid(validBids[0]);
+    } else if (validBids.length === 0) {
+      setSelectedBid(null);
+    }
+  }, [isMyTurn, room.phase, room.highestBid, selectedBid, validBids]);
+
+  // Clockwise opponents around the oval starting from mySeatIndex + 1
+  const opponentOffsets = Array.from(
+    { length: room.mode - 1 },
+    (_, i) => i + 1,
+  );
 
   const displayedTrick =
     room.phase === 'trick_resolution' && room.lastTrick
@@ -83,33 +96,50 @@ export function TableScreen({
     currentWinningSeat = evalRes.isVoid ? null : evalRes.winnerSeatIndex;
   }
 
-  const validBids = getValidBids(room.highestBid);
-  const legalSet = new Set(room.legalCardIds);
+  const isPlayingTurn = room.phase === 'playing' && isMyTurn;
+  const legalMoves = isPlayingTurn
+    ? getLegalMoves(room.myHand, room.currentTrick)
+    : [];
+  const legalSet = new Set(legalMoves.map((c) => c.id));
+
+  const teamAProgress = Math.max(
+    0,
+    Math.min(100, ((room.teamScores[0] + 21) / 42) * 100),
+  );
+  const teamBProgress = Math.max(
+    0,
+    Math.min(100, ((room.teamScores[1] + 21) / 42) * 100),
+  );
 
   return (
     <div className="table-page">
       <header className="table-topbar">
-        <div className="hud-pills">
+        <div className="hud-pills" aria-label="Score panel">
           <span className="hud-pill">
-            Room {room.roomCode} · Rd {room.roundNumber}
+            {room.roomName} #{room.roomCode} · Rd {room.roundNumber}
           </span>
-          <span className="hud-pill team-0">
-            Team 1: {room.teamScores[0]} pts · {room.teamTricks[0]} tricks
-          </span>
-          <span className="hud-pill team-1">
-            Team 2: {room.teamScores[1]} pts · {room.teamTricks[1]} tricks
-          </span>
-          {room.highestBid !== null && room.highestBidderSeatIndex !== null && (
-            <span className="hud-pill">
-              Bid: {room.highestBid} ({room.seats[room.highestBidderSeatIndex]?.name})
+          <div className="hud-pill team-0" data-testid="score-team-a">
+            <span>
+              Team A: <strong>{room.teamScores[0]}</strong> ({room.teamTricks[0]}t)
             </span>
-          )}
-          {room.trumpSuit && (
-            <span className="hud-pill trump">
-              Trump: {SUIT_INFO[room.trumpSuit].symbol}{' '}
-              {SUIT_INFO[room.trumpSuit].label}
+            <span className="score-meter" title="Score toward -21 / +21">
+              <span
+                className="score-meter-fill"
+                style={{ width: `${teamAProgress}%` }}
+              />
             </span>
-          )}
+          </div>
+          <div className="hud-pill team-1" data-testid="score-team-b">
+            <span>
+              Team B: <strong>{room.teamScores[1]}</strong> ({room.teamTricks[1]}t)
+            </span>
+            <span className="score-meter" title="Score toward -21 / +21">
+              <span
+                className="score-meter-fill"
+                style={{ width: `${teamBProgress}%` }}
+              />
+            </span>
+          </div>
         </div>
 
         <nav aria-label="Game controls" style={{ display: 'flex', gap: '0.4rem' }}>
@@ -125,96 +155,142 @@ export function TableScreen({
         </nav>
       </header>
 
-      <main className="table-arena">
-        <div className="opponents-strip" aria-label="Other players">
-          {otherSeats.map((seat) => {
-            const active = room.currentTurnSeatIndex === seat.seatIndex;
-            const bidEntry = room.bidHistory.find(
-              (b) => b.seatIndex === seat.seatIndex,
-            );
-            return (
-              <div
-                key={seat.seatIndex}
-                className={`seat-badge team-${seat.team} ${active ? 'active-turn' : ''}`}
-              >
-                <div className="seat-badge-head">
-                  <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <main className="oval-stage" aria-label="Card table">
+        {opponentOffsets.map((offset) => {
+          const seat = room.seats[(mySeatIndex + offset) % room.mode];
+          const active = room.currentTurnSeatIndex === seat.seatIndex;
+          const bidEntry = room.bidHistory.find(
+            (b) => b.seatIndex === seat.seatIndex,
+          );
+          const teamLabel = seat.team === 0 ? 'Team A' : 'Team B';
+
+          return (
+            <div
+              key={seat.seatIndex}
+              data-testid={`table-seat-${seat.seatIndex + 1}`}
+              className={`seat-node team-${seat.team} ${active ? 'active-turn' : ''} ${getOvalSlotClass(offset, room.mode)}`}
+            >
+              <div className="seat-node-top">
+                <SeatAvatar seat={seat} active={active} timerPct={pct} />
+                <div className="seat-node-info">
+                  <span className="seat-node-name">
                     {seat.name}
+                    {seat.seatIndex === room.dealerSeatIndex ? ' · D' : ''}
+                    {seat.seatIndex === room.highestBidderSeatIndex ? ' 👑' : ''}
                   </span>
-                  <span>
-                    {seat.seatIndex === room.dealerSeatIndex ? 'D ' : ''}
-                    {seat.seatIndex === room.highestBidderSeatIndex ? '👑' : ''}
+                  <span className="seat-node-sub">
+                    <span>{teamLabel}</span>
+                    <span className={`status-chip status-${seat.status}`}>
+                      {seat.status}
+                    </span>
                   </span>
                 </div>
-                <div className="seat-badge-sub">
-                  <span>
-                    T{seat.team + 1} · {seat.kind === 'bot' ? 'Bot' : seat.connected ? 'Live' : 'Offline'}
-                  </span>
-                  <span>{seat.cardCount} cards</span>
-                </div>
-                {room.phase === 'bidding' && bidEntry && (
-                  <div style={{ fontSize: '0.75rem', color: 'var(--accent-gold)' }}>
-                    {bidEntry.bid === 'skip' ? 'Skipped' : `Bid ${bidEntry.bid}`}
-                  </div>
-                )}
-                {active && room.turnDeadline && (
-                  <div className="timer-track" aria-hidden="true">
-                    <div className="timer-fill" style={{ width: `${pct}%` }} />
-                  </div>
-                )}
               </div>
-            );
-          })}
+
+              {room.phase === 'bidding' && bidEntry ? (
+                <div style={{ fontSize: '0.75rem', color: 'var(--accent-gold)', fontWeight: 600 }}>
+                  {bidEntry.bid === 'skip' ? 'Passed' : `Bid ${bidEntry.bid}`}
+                </div>
+              ) : (
+                <CardBackFan count={seat.cardCount} />
+              )}
+            </div>
+          );
+        })}
+
+        {/* My seat bottom-centre */}
+        <div
+          data-testid={`table-seat-${mySeatIndex + 1}`}
+          className={`seat-node team-${mySeat?.team ?? 0} ${isMyTurn ? 'active-turn' : ''} oval-slot-bottom-center`}
+        >
+          <div className="seat-node-top">
+            {mySeat && (
+              <SeatAvatar seat={mySeat} active={isMyTurn} timerPct={pct} />
+            )}
+            <div className="seat-node-info">
+              <span className="seat-node-name">
+                {mySeat?.name ?? 'You'} (You)
+                {mySeatIndex === room.dealerSeatIndex ? ' · D' : ''}
+                {mySeatIndex === room.highestBidderSeatIndex ? ' 👑' : ''}
+              </span>
+              <span className="seat-node-sub">
+                <span>{(mySeat?.team ?? 0) === 0 ? 'Team A' : 'Team B'}</span>
+                <span>{room.myHand.length} cards</span>
+              </span>
+            </div>
+          </div>
         </div>
 
-        <section className="center-felt" aria-label="Table center">
+        {/* Centre: current trick, trump indicator, highest bid & bidder, or bidding/trump overlay */}
+        <section className="oval-center-zone" aria-label="Table center">
+          <div className="center-meta-badges">
+            {room.highestBid !== null && room.highestBidderSeatIndex !== null ? (
+              <span className="hud-pill" data-testid="highest-bid-badge">
+                Highest Bid: <strong>{room.highestBid}</strong> (
+                {room.seats[room.highestBidderSeatIndex]?.name})
+              </span>
+            ) : (
+              <span className="hud-pill">No bid yet</span>
+            )}
+            {room.trumpSuit && (
+              <span className="hud-pill trump" data-testid="trump-indicator">
+                Trump: {SUIT_META[room.trumpSuit].symbol}{' '}
+                {SUIT_META[room.trumpSuit].label}
+              </span>
+            )}
+          </div>
+
           <p className="status-pill" aria-live="polite">
             {room.statusMessage}
           </p>
 
-          {room.phase === 'bidding' && isMyTurn && !isHandHidden && (
-            <div className="action-overlay" role="region" aria-label="Place your bid">
-              <h2>
-                Your Bid (Dak) · {secondsLeft}s
-              </h2>
-              <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                {room.highestBid !== null
-                  ? `Current highest bid: ${room.highestBid}. Bid higher or skip.`
-                  : 'Open the bidding (5–9 tricks) or skip.'}
-              </p>
-              <div className="bid-buttons">
-                {validBids.map((b) => (
-                  <button
-                    key={b}
-                    type="button"
-                    className="btn btn-primary"
-                    onClick={() => onPlaceBid(b, mySeatIndex)}
-                  >
-                    Bid {b}
-                  </button>
-                ))}
+          {room.phase === 'bidding' && isMyTurn && (
+            <div className="action-overlay" role="region" aria-label="Bidding controls">
+              <h2>Your Turn to Bid · {secondsLeft}s</h2>
+              <div className="bid-buttons" role="group" aria-label="Bid value picker">
+                {[5, 6, 7, 8, 9].map((val) => {
+                  const allowed = validBids.includes(val);
+                  return (
+                    <button
+                      key={val}
+                      type="button"
+                      className={`btn btn-sm ${selectedBid === val ? 'btn-primary' : ''}`}
+                      disabled={!allowed}
+                      aria-pressed={selectedBid === val}
+                      onClick={() => setSelectedBid(val)}
+                    >
+                      {val}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'center', gap: '0.6rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={selectedBid === null}
+                  onClick={() => {
+                    if (selectedBid !== null) {
+                      onPlaceBid(selectedBid);
+                    }
+                  }}
+                >
+                  Bid{selectedBid !== null ? ` ${selectedBid}` : ''}
+                </button>
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => onPlaceBid('skip', mySeatIndex)}
+                  onClick={() => onPlaceBid('skip')}
                 >
-                  Skip
+                  Pass
                 </button>
-              </div>
-              <div className="timer-track" aria-hidden="true">
-                <div className="timer-fill" style={{ width: `${pct}%` }} />
               </div>
             </div>
           )}
 
-          {room.phase === 'trump_selection' && isMyTurn && !isHandHidden && (
+          {room.phase === 'trump_selection' && isMyTurn && (
             <div className="action-overlay" role="region" aria-label="Select trump suit">
-              <h2>
-                Choose Trump Suit · {secondsLeft}s
-              </h2>
-              <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                You won the bid ({room.highestBid}). Pick the trump color:
-              </p>
+              <h2>Choose Trump Suit · {secondsLeft}s</h2>
               <div className="trump-buttons">
                 {SUITS.map((suit) => (
                   <button
@@ -222,27 +298,23 @@ export function TableScreen({
                     type="button"
                     className="btn"
                     style={{
-                      color: SUIT_INFO[suit].isRed ? '#fda4af' : '#f8fafc',
-                      fontSize: '1rem',
+                      color: SUIT_META[suit].isRed ? '#fda4af' : '#f8fafc',
                     }}
-                    onClick={() => onSelectTrump(suit, mySeatIndex)}
+                    onClick={() => onSelectTrump(suit)}
                   >
-                    <span aria-hidden="true">{SUIT_INFO[suit].symbol}</span>
-                    <span>{SUIT_INFO[suit].label}</span>
+                    <span aria-hidden="true">{SUIT_META[suit].symbol}</span>
+                    <span>{SUIT_META[suit].label}</span>
                   </button>
                 ))}
-              </div>
-              <div className="timer-track" aria-hidden="true">
-                <div className="timer-fill" style={{ width: `${pct}%` }} />
               </div>
             </div>
           )}
 
           {(room.phase === 'playing' || room.phase === 'trick_resolution') && (
-            <div className="trick-zone" aria-label="Current trick cards">
+            <div className="trick-zone" aria-label="Current trick">
               {displayedTrick.length === 0 ? (
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
-                  Trick {room.trickNumber} of {room.totalTricks} — waiting for lead card
+                <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+                  Trick {room.trickNumber} of {room.totalTricks} — lead a card
                 </span>
               ) : (
                 displayedTrick.map((play) => {
@@ -253,9 +325,9 @@ export function TableScreen({
                       key={`${play.seatIndex}-${play.card.id}`}
                       className={`trick-slot ${winning ? 'winning' : ''}`}
                     >
-                      <PlayingCard
-                        card={play.card}
-                        compact
+                      <Card
+                        face={play.card}
+                        size="sm"
                         isTrump={
                           play.card.kind === 'standard' &&
                           play.card.suit === room.trumpSuit
@@ -276,14 +348,13 @@ export function TableScreen({
       <section className="hand-dock" aria-label="Your hand">
         <div className="hand-dock-header">
           <div>
-            <strong>
-              {mySeat?.name ?? 'You'} (Team {(mySeat?.team ?? 0) + 1})
-            </strong>{' '}
+            <strong>{mySeat?.name ?? 'You'}</strong>{' '}
             <span style={{ color: 'var(--text-muted)' }}>
-              · {room.myHand.length} cards
-              {mySeatIndex === room.dealerSeatIndex ? ' · Dealer' : ''}
+              ({(mySeat?.team ?? 0) === 0 ? 'Team A' : 'Team B'}) ·{' '}
+              {room.myHand.length} cards
             </span>
           </div>
+
           {isMyTurn && room.turnDeadline && (
             <span
               style={{
@@ -291,49 +362,45 @@ export function TableScreen({
                 fontWeight: 700,
               }}
             >
-              {room.phase === 'playing'
-                ? `Your turn — pick a highlighted card (${secondsLeft}s)`
+              {isPlayingTurn
+                ? `Tap a legal card to play (${secondsLeft}s)`
                 : `Your turn (${secondsLeft}s)`}
             </span>
           )}
         </div>
 
-        {isHandHidden ? (
-          <div className="hotseat-curtain">
-            <p style={{ margin: 0 }}>
-              Pass the device to <strong>{mySeat?.name}</strong> (Team{' '}
-              {(mySeat?.team ?? 0) + 1}) before revealing cards.
-            </p>
-            <button
-              type="button"
-              className="btn btn-primary"
-              onClick={() => setRevealedKey(turnKey)}
-            >
-              Reveal {mySeat?.name}&rsquo;s Hand
-            </button>
-          </div>
-        ) : (
-          <div className="hand-cards-row">
-            {room.myHand.map((card) => {
-              const isPlayingTurn = room.phase === 'playing' && isMyTurn;
-              const isLegal = isPlayingTurn && legalSet.has(card.id);
-              const isDimmed = isPlayingTurn && !isLegal;
-              return (
-                <PlayingCard
-                  key={card.id}
-                  card={card}
-                  interactive={isPlayingTurn}
-                  playable={isLegal}
-                  dimmed={isDimmed}
-                  isTrump={
-                    card.kind === 'standard' && card.suit === room.trumpSuit
+        <div
+          key={`hand-rd-${room.roundNumber}`}
+          className="hand-cards-fan hand-deal-anim"
+        >
+          {room.myHand.map((card, idx) => {
+            const isLegal = isPlayingTurn && legalSet.has(card.id);
+            const isDisabled = !isPlayingTurn || !isLegal;
+            const mid = (room.myHand.length - 1) / 2;
+            const angle = (idx - mid) * 1.4;
+            return (
+              <Card
+                key={card.id}
+                face={card}
+                size="md"
+                interactive
+                playable={isLegal}
+                disabled={isDisabled}
+                isTrump={
+                  card.kind === 'standard' && card.suit === room.trumpSuit
+                }
+                style={{
+                  transform: `rotate(${angle}deg)`,
+                }}
+                onClick={() => {
+                  if (isLegal) {
+                    onPlayCard(card.id);
                   }
-                  onClick={() => onPlayCard(card.id, mySeatIndex)}
-                />
-              );
-            })}
-          </div>
-        )}
+                }}
+              />
+            );
+          })}
+        </div>
       </section>
     </div>
   );

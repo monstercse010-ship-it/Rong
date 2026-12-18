@@ -1,14 +1,63 @@
-import { useState } from 'react';
-import type { GameMode, RoomView, SeatKind } from '@rong/shared';
+import { useEffect, useState } from 'react';
+import type { BotDifficulty, GameMode, RoomView, SeatKind } from '@rong/shared';
 import type { ConnectionStatus } from '../hooks/useGameSocket';
+import { AddBotDialog } from './Modals';
+import { SeatAvatar } from './SeatAvatar';
+
+export function getOvalSlotClass(offset: number, mode: GameMode): string {
+  if (mode === 4) {
+    switch (offset) {
+      case 0:
+        return 'oval-slot-bottom-center';
+      case 1:
+        return 'oval-slot-mid-left';
+      case 2:
+        return 'oval-slot-top-center';
+      default:
+        return 'oval-slot-mid-right';
+    }
+  }
+  switch (offset) {
+    case 0:
+      return 'oval-slot-bottom-center';
+    case 1:
+      return 'oval-slot-mid-left';
+    case 2:
+      return 'oval-slot-top-left';
+    case 3:
+      return 'oval-slot-top-center';
+    case 4:
+      return 'oval-slot-top-right';
+    default:
+      return 'oval-slot-mid-right';
+  }
+}
+
+interface FriendInvite {
+  id: string;
+  name: string;
+  roomCode?: string;
+}
+
+const DEFAULT_FRIENDS: FriendInvite[] = [
+  { id: 'f1', name: 'Nadia' },
+  { id: 'f2', name: 'Tariq' },
+  { id: 'f3', name: 'Rafi' },
+];
 
 interface LobbyScreenProps {
   status: ConnectionStatus;
   roomView: RoomView | null;
-  onCreateRoom: (playerName: string, mode: GameMode, localHotseat: boolean) => void;
+  onCreateRoom: (playerName: string, mode: GameMode, roomName?: string) => void;
   onJoinRoom: (roomCode: string, playerName: string) => void;
   onUpdateMode: (mode: GameMode) => void;
-  onSetSeat: (seatIndex: number, kind: SeatKind, name?: string) => void;
+  onSetSeat: (
+    seatIndex: number,
+    kind: SeatKind,
+    name?: string,
+    botDifficulty?: BotDifficulty,
+  ) => void;
+  onFillBots: (botDifficulty?: BotDifficulty) => void;
   onClaimSeat: (seatIndex: number) => void;
   onStartMatch: () => void;
   onLeaveRoom: () => void;
@@ -24,6 +73,7 @@ export function LobbyScreen({
   onJoinRoom,
   onUpdateMode,
   onSetSeat,
+  onFillBots,
   onClaimSeat,
   onStartMatch,
   onLeaveRoom,
@@ -32,25 +82,49 @@ export function LobbyScreen({
   onReconnect,
 }: LobbyScreenProps) {
   const [playerName, setPlayerName] = useState('Player 1');
+  const [roomName, setRoomName] = useState('Friends Table');
   const [mode, setMode] = useState<GameMode>(6);
-  const [localHotseat, setLocalHotseat] = useState(false);
   const [joinCode, setJoinCode] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
+  const [botDialogSeat, setBotDialogSeat] = useState<number | null>(null);
+  const [friends, setFriends] = useState<FriendInvite[]>(DEFAULT_FRIENDS);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const inviteCode = params.get('room');
+    if (inviteCode) {
+      setJoinCode(inviteCode.trim().replace(/^#/, ''));
+    }
+  }, []);
+
+  const copyInvite = async (kind: 'code' | 'link', roomCode: string) => {
+    const text =
+      kind === 'link'
+        ? `${window.location.origin}/?room=${roomCode}`
+        : roomCode;
+    try {
+      await navigator.clipboard?.writeText(text);
+    } catch {
+      // Clipboard may be unavailable in headless/test environments
+    }
+    setCopiedMsg(kind === 'link' ? 'Invite link copied!' : 'Room code copied!');
+    setTimeout(() => setCopiedMsg(null), 2200);
+  };
 
   if (roomView) {
-    const mySeat =
-      roomView.mySeatIndex !== null ? roomView.seats[roomView.mySeatIndex] : null;
+    const mySeatIndex = roomView.mySeatIndex ?? 0;
+    const mySeat = roomView.seats[mySeatIndex];
     const isHost = Boolean(mySeat?.isHost);
+    const allSeatsFilled = roomView.seats.every(
+      (s) => s.kind !== 'empty' && (s.kind === 'bot' || s.connected),
+    );
+    const hasEmptySeats = roomView.seats.some((s) => s.kind === 'empty');
 
-    const copyCode = async () => {
-      try {
-        await navigator.clipboard.writeText(roomView.roomCode);
-        setCopied(true);
-        setTimeout(() => setCopied(false), 1800);
-      } catch {
-        // Ignore clipboard errors
-      }
-    };
+    // My seat is always bottom-centre (offset 0); other seats go clockwise
+    const orderedSeats = Array.from({ length: roomView.mode }, (_, offset) => ({
+      offset,
+      seat: roomView.seats[(mySeatIndex + offset) % roomView.mode],
+    }));
 
     return (
       <main className="lobby-page">
@@ -58,22 +132,39 @@ export function LobbyScreen({
           <div className="lobby-hero">
             <div>
               <h1 id="room-lobby-title" className="lobby-title">
-                Rong Game Lobby
+                {roomView.roomName} #{roomView.roomCode}
               </h1>
               <p className="lobby-subtitle">
-                {roomView.localHotseat
-                  ? 'Local Pass & Play + Bots'
-                  : 'Online Multiplayer + Bots'}{' '}
-                · {roomView.mode} Players ({roomView.mode === 6 ? '3v3 · 9 cards' : '2v2 · 13 cards'})
+                {roomView.mode} Players (
+                {roomView.mode === 6
+                  ? 'Seats 1,3,5 Team A · Seats 2,4,6 Team B'
+                  : 'Seats 1,3 Team A · Seats 2,4 Team B'}
+                )
               </p>
             </div>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem', alignItems: 'center' }}>
-              <span className="room-code-pill">Room: {roomView.roomCode}</span>
-              {!roomView.localHotseat && (
-                <button type="button" className="btn btn-sm" onClick={copyCode}>
-                  {copied ? 'Copied!' : 'Copy Code'}
-                </button>
-              )}
+            <div
+              style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '0.45rem',
+                alignItems: 'center',
+              }}
+            >
+              <span className="room-code-pill">#{roomView.roomCode}</span>
+              <button
+                type="button"
+                className="btn btn-sm btn-secondary"
+                onClick={() => copyInvite('link', roomView.roomCode)}
+              >
+                Copy invite
+              </button>
+              <button
+                type="button"
+                className="btn btn-sm"
+                onClick={() => copyInvite('code', roomView.roomCode)}
+              >
+                Copy code
+              </button>
               <button type="button" className="btn btn-sm" onClick={onOpenLeaderboard}>
                 Leaderboard
               </button>
@@ -90,114 +181,141 @@ export function LobbyScreen({
                 flexWrap: 'wrap',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                gap: '0.75rem',
-                marginBlockEnd: '1rem',
+                gap: '0.65rem',
+                marginBlockEnd: '0.9rem',
               }}
             >
-              <div style={{ display: 'flex', gap: '0.5rem' }} role="group" aria-label="Game Mode">
+              <div
+                style={{ display: 'flex', gap: '0.45rem' }}
+                role="group"
+                aria-label="Player mode"
+              >
                 <button
                   type="button"
                   className="segmented-btn"
-                  style={{ paddingInline: '0.9rem' }}
+                  style={{ paddingInline: '0.85rem' }}
                   aria-pressed={roomView.mode === 6}
                   onClick={() => onUpdateMode(6)}
                 >
-                  6 Players (3v3)
+                  6 Players
                 </button>
                 <button
                   type="button"
                   className="segmented-btn"
-                  style={{ paddingInline: '0.9rem' }}
+                  style={{ paddingInline: '0.85rem' }}
                   aria-pressed={roomView.mode === 4}
                   onClick={() => onUpdateMode(4)}
                 >
-                  4 Players (2v2)
+                  4 Players
                 </button>
               </div>
-              <span style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
-                Partners sit on alternating seats around the table.
-              </span>
+              {hasEmptySeats && (
+                <button
+                  type="button"
+                  className="btn btn-sm btn-secondary"
+                  onClick={() => onFillBots('medium')}
+                >
+                  Fill Empty with Medium Bots
+                </button>
+              )}
             </div>
           )}
 
-          <div className="teams-grid">
-            {[0, 1].map((teamIdx) => (
-              <div key={teamIdx} className={`team-column team-${teamIdx}`}>
-                <h2>
-                  <span
-                    style={{
-                      inlineSize: '10px',
-                      blockSize: '10px',
-                      borderRadius: '50%',
-                      background: teamIdx === 0 ? 'var(--team-a)' : 'var(--team-b)',
-                    }}
-                    aria-hidden="true"
-                  />
-                  Team {teamIdx + 1}
-                </h2>
-                <ul className="seat-list">
-                  {roomView.seats
-                    .filter((s) => s.team === teamIdx)
-                    .map((seat) => {
-                      const isMe = seat.seatIndex === roomView.mySeatIndex;
-                      const isWaitingFriend =
-                        seat.kind === 'human' && !seat.connected && !roomView.localHotseat;
-                      return (
-                        <li key={seat.seatIndex} className="seat-row">
-                          <div className="seat-meta">
-                            <span className="seat-name">
-                              {seat.name} {isMe ? '(You)' : ''} {seat.isHost ? '★' : ''}
-                            </span>
-                            <span className="seat-role">
-                              Seat {seat.seatIndex + 1} ·{' '}
-                              {seat.kind === 'bot'
-                                ? 'Computer Bot'
-                                : isWaitingFriend
-                                  ? 'Waiting for friend...'
-                                  : roomView.localHotseat
-                                    ? 'Local Human'
-                                    : 'Online Human'}
-                            </span>
-                          </div>
-
-                          <div style={{ display: 'flex', gap: '0.35rem' }}>
-                            {isHost && !seat.isHost && (
-                              <button
-                                type="button"
-                                className="btn btn-sm"
-                                onClick={() =>
-                                  onSetSeat(
-                                    seat.seatIndex,
-                                    seat.kind === 'bot' ? 'human' : 'bot',
-                                  )
-                                }
-                              >
-                                {seat.kind === 'bot' ? 'Set Human' : 'Set Bot'}
-                              </button>
-                            )}
-                            {!isMe &&
-                              !roomView.localHotseat &&
-                              (seat.kind === 'bot' || !seat.connected) && (
-                                <button
-                                  type="button"
-                                  className="btn btn-sm btn-secondary"
-                                  onClick={() => onClaimSeat(seat.seatIndex)}
-                                >
-                                  Sit Here
-                                </button>
-                              )}
-                          </div>
-                        </li>
-                      );
-                    })}
-                </ul>
+          <div className="oval-stage" aria-label="Lobby table seats">
+            <div className="oval-center-zone">
+              <p className="status-pill" aria-live="polite">
+                {copiedMsg ?? roomView.statusMessage}
+              </p>
+              <div className="center-meta-badges">
+                <span className="hud-pill team-0">
+                  Team A: Seats 1, 3{roomView.mode === 6 ? ', 5' : ''}
+                </span>
+                <span className="hud-pill team-1">
+                  Team B: Seats 2, 4{roomView.mode === 6 ? ', 6' : ''}
+                </span>
               </div>
-            ))}
-          </div>
+            </div>
 
-          <p className="status-pill" aria-live="polite">
-            {roomView.statusMessage}
-          </p>
+            {orderedSeats.map(({ offset, seat }) => {
+              const isMe = seat.seatIndex === mySeatIndex;
+              const teamLabel = seat.team === 0 ? 'Team A' : 'Team B';
+              const slotClass = getOvalSlotClass(offset, roomView.mode);
+
+              return (
+                <div
+                  key={seat.seatIndex}
+                  data-testid={`lobby-seat-${seat.seatIndex + 1}`}
+                  data-team={teamLabel}
+                  data-slot={slotClass}
+                  className={`seat-node team-${seat.team} ${slotClass}`}
+                >
+                  <div className="seat-node-top">
+                    <SeatAvatar seat={seat} />
+                    <div className="seat-node-info">
+                      <span className="seat-node-name">
+                        {seat.kind === 'empty'
+                          ? `Seat ${seat.seatIndex + 1}`
+                          : `${seat.name}${isMe ? ' (You)' : ''}`}
+                      </span>
+                      <span className="seat-node-sub">
+                        <span>{teamLabel}</span>
+                        <span className={`status-chip status-${seat.status}`}>
+                          {seat.status}
+                        </span>
+                        {seat.kind === 'bot' && seat.botDifficulty && (
+                          <span className="status-chip">{seat.botDifficulty}</span>
+                        )}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.3rem' }}>
+                    {seat.kind === 'empty' && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          onClick={() => copyInvite('link', roomView.roomCode)}
+                        >
+                          Invite
+                        </button>
+                        {isHost && (
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-secondary"
+                            onClick={() => setBotDialogSeat(seat.seatIndex)}
+                          >
+                            Add Bot
+                          </button>
+                        )}
+                      </>
+                    )}
+
+                    {isHost && !seat.isHost && seat.kind !== 'empty' && (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => onSetSeat(seat.seatIndex, 'empty')}
+                      >
+                        Clear
+                      </button>
+                    )}
+
+                    {!isMe &&
+                      (seat.kind === 'empty' || seat.kind === 'bot' || !seat.connected) && (
+                        <button
+                          type="button"
+                          className="btn btn-sm btn-secondary"
+                          onClick={() => onClaimSeat(seat.seatIndex)}
+                        >
+                          Sit Here
+                        </button>
+                      )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
 
           <div
             style={{
@@ -215,9 +333,10 @@ export function LobbyScreen({
               <button
                 type="button"
                 className="btn btn-primary"
+                disabled={!allSeatsFilled}
                 onClick={onStartMatch}
               >
-                Start Match
+                {allSeatsFilled ? 'Start Match' : 'Fill All Seats to Start'}
               </button>
             ) : (
               <span style={{ alignSelf: 'center', color: 'var(--text-muted)' }}>
@@ -226,6 +345,18 @@ export function LobbyScreen({
             )}
           </div>
         </section>
+
+        <AddBotDialog
+          open={botDialogSeat !== null}
+          seatNumber={botDialogSeat !== null ? botDialogSeat + 1 : null}
+          onClose={() => setBotDialogSeat(null)}
+          onSelectDifficulty={(difficulty) => {
+            if (botDialogSeat !== null) {
+              onSetSeat(botDialogSeat, 'bot', undefined, difficulty);
+            }
+            setBotDialogSeat(null);
+          }}
+        />
       </main>
     );
   }
@@ -239,20 +370,16 @@ export function LobbyScreen({
               Rong — Trick-Taking Card Game
             </h1>
             <p className="lobby-subtitle">
-              Bidding, Trump Selection, Wish Jokers &amp; Dak Purno Scoring (±21)
+              Bidding (5–9), Trump Selection, Joker Rules &amp; +21 / -21 Match
             </p>
           </div>
-          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+          <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <span className="hud-pill">
               {status === 'connected'
-                ? '● Live Server'
-                : status === 'realtime'
-                  ? '● Supabase Realtime'
-                  : status === 'local'
-                    ? '● Local Mode (Bots / Pass & Play)'
-                    : status === 'connecting'
-                      ? 'Connecting...'
-                      : 'Offline'}
+                ? '● Connected'
+                : status === 'connecting'
+                  ? 'Connecting...'
+                  : 'Offline'}
             </span>
             {status === 'disconnected' && (
               <button type="button" className="btn btn-sm" onClick={onReconnect}>
@@ -268,13 +395,13 @@ export function LobbyScreen({
           </div>
         </div>
 
-        <div className="field-group" style={{ marginBlockEnd: '1.1rem' }}>
+        <div className="field-group" style={{ marginBlockEnd: '1rem' }}>
           <label htmlFor="player-name-input">Your Display Name</label>
           <input
             id="player-name-input"
             className="text-input"
             type="text"
-            maxLength={18}
+            maxLength={20}
             autoComplete="nickname"
             value={playerName}
             onChange={(e) => setPlayerName(e.target.value)}
@@ -287,14 +414,27 @@ export function LobbyScreen({
             className="panel-box"
             onSubmit={(e) => {
               e.preventDefault();
-              onCreateRoom(playerName, mode, localHotseat);
+              onCreateRoom(playerName, mode, roomName);
             }}
           >
             <h2>Create a Room</h2>
 
             <div className="field-group">
-              <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                Players
+              <label htmlFor="room-name-input">Room Name</label>
+              <input
+                id="room-name-input"
+                className="text-input"
+                type="text"
+                maxLength={24}
+                value={roomName}
+                onChange={(e) => setRoomName(e.target.value)}
+                placeholder="Friends Table"
+              />
+            </div>
+
+            <div className="field-group">
+              <span style={{ fontSize: '0.86rem', fontWeight: 600, color: 'var(--text-muted)' }}>
+                Mode
               </span>
               <div className="segmented-row">
                 <button
@@ -316,78 +456,97 @@ export function LobbyScreen({
               </div>
             </div>
 
-            <div className="field-group">
-              <span style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-muted)' }}>
-                Room Style
-              </span>
-              <div className="segmented-row">
-                <button
-                  type="button"
-                  className="segmented-btn"
-                  aria-pressed={!localHotseat}
-                  onClick={() => setLocalHotseat(false)}
-                >
-                  Online + Bots
-                </button>
-                <button
-                  type="button"
-                  className="segmented-btn"
-                  aria-pressed={localHotseat}
-                  onClick={() => setLocalHotseat(true)}
-                >
-                  Pass &amp; Play
-                </button>
-              </div>
-            </div>
-
             <button
               type="submit"
               className="btn btn-primary"
-              disabled={status === 'connecting' || status === 'disconnected'}
+              disabled={status !== 'connected'}
               style={{ marginBlockStart: 'auto' }}
             >
               Create Room
             </button>
           </form>
 
-          <form
-            className="panel-box"
-            onSubmit={(e) => {
-              e.preventDefault();
-              if (joinCode.trim().length >= 4) {
-                onJoinRoom(joinCode, playerName);
-              }
-            }}
-          >
-            <h2>Join an Online Room</h2>
-            <div className="field-group">
-              <label htmlFor="join-code-input">6-Character Room Code</label>
-              <input
-                id="join-code-input"
-                className="text-input"
-                type="text"
-                maxLength={8}
-                value={joinCode}
-                onChange={(e) => setJoinCode(e.target.value.toUpperCase())}
-                placeholder="e.g. RONG42"
-                required
-              />
-            </div>
-            <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-              Enter the room code shared by the host to sit with friends and computer bots.
-            </p>
-            <button
-              type="submit"
-              className="btn btn-secondary"
-              disabled={
-                (status !== 'connected' && status !== 'realtime') ||
-                joinCode.trim().length < 4
-              }
-              style={{ marginBlockStart: 'auto' }}
+          <div className="panel-box">
+            <form
+              style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (joinCode.trim().length >= 4) {
+                  onJoinRoom(joinCode, playerName);
+                }
+              }}
             >
-              Join Room
-            </button>
-          </form>
+              <h2>Join Room</h2>
+              <div className="field-group">
+                <label htmlFor="join-code-input">4-Digit Room Code</label>
+                <input
+                  id="join-code-input"
+                  className="text-input"
+                  type="text"
+                  maxLength={6}
+                  value={joinCode}
+                  onChange={(e) => setJoinCode(e.target.value.replace(/^#/, ''))}
+                  placeholder="e.g. 4028"
+                  required
+                />
+              </div>
+              <button
+                type="submit"
+                className="btn btn-secondary"
+                disabled={status !== 'connected' || joinCode.trim().length < 4}
+              >
+                Join by Code
+              </button>
+            </form>
+
+            <div style={{ borderBlockStart: '1px solid var(--border-subtle)', paddingBlockStart: '0.65rem' }}>
+              <h3 style={{ margin: '0 0 0.45rem', fontSize: '0.92rem', color: 'var(--text-muted)' }}>
+                Friends List
+              </h3>
+              <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: '0.4rem' }}>
+                {friends.map((f) => (
+                  <li
+                    key={f.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: '0.5rem',
+                      fontSize: '0.86rem',
+                    }}
+                  >
+                    <span>{f.name}</span>
+                    {f.roomCode ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm btn-secondary"
+                        disabled={status !== 'connected'}
+                        onClick={() => onJoinRoom(f.roomCode!, playerName)}
+                      >
+                        Accept Invite (#{f.roomCode})
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => {
+                          if (joinCode.trim().length >= 4) {
+                            setFriends((prev) =>
+                              prev.map((item) =>
+                                item.id === f.id ? { ...item, roomCode: joinCode.trim() } : item,
+                              ),
+                            );
+                          }
+                        }}
+                      >
+                        {joinCode.trim().length >= 4 ? `Link #${joinCode.trim()}` : 'Offline'}
+                      </button>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
         </div>
       </section>
     </main>

@@ -1,11 +1,89 @@
 import { useEffect, useRef, useState } from 'react';
 import type {
+  BotDifficulty,
   LeaderboardPayload,
   RoomView,
   RoundSummary,
   TeamId,
 } from '@rong/shared';
-import { SUIT_INFO } from './PlayingCard';
+import { SUIT_META } from './Card';
+import { getApiBaseUrl } from '../hooks/useGameSocket';
+
+interface AddBotDialogProps {
+  open: boolean;
+  seatNumber: number | null;
+  onSelectDifficulty: (difficulty: BotDifficulty) => void;
+  onClose: () => void;
+}
+
+export function AddBotDialog({
+  open,
+  seatNumber,
+  onSelectDifficulty,
+  onClose,
+}: AddBotDialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="add-bot-title"
+      {...({ closedby: 'any' } as Record<string, string>)}
+      onClose={onClose}
+    >
+      <div className="dialog-header">
+        <h1 id="add-bot-title">
+          Add Bot{seatNumber ? ` to Seat ${seatNumber}` : ''}
+        </h1>
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-label="Cancel add bot"
+          onClick={onClose}
+        >
+          Close
+        </button>
+      </div>
+      <p style={{ margin: '0 0 1rem', color: 'var(--text-muted)' }}>
+        Choose bot difficulty:
+      </p>
+      <div style={{ display: 'grid', gap: '0.6rem' }}>
+        <button
+          type="button"
+          className="btn"
+          autoFocus
+          onClick={() => onSelectDifficulty('easy')}
+        >
+          Easy
+        </button>
+        <button
+          type="button"
+          className="btn btn-secondary"
+          onClick={() => onSelectDifficulty('medium')}
+        >
+          Medium
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => onSelectDifficulty('high')}
+        >
+          High
+        </button>
+      </div>
+    </dialog>
+  );
+}
 
 interface RoundResultDialogProps {
   open: boolean;
@@ -15,7 +93,7 @@ interface RoundResultDialogProps {
   matchWinnerTeam: TeamId | null;
   isHost: boolean;
   onNextRound: () => void;
-  onRematch: () => void;
+  onPlayAgain: () => void;
   onLeave: () => void;
 }
 
@@ -27,7 +105,7 @@ export function RoundResultDialog({
   matchWinnerTeam,
   isHost,
   onNextRound,
-  onRematch,
+  onPlayAgain,
   onLeave,
 }: RoundResultDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -59,21 +137,22 @@ export function RoundResultDialog({
       <div className="dialog-header">
         <h1 id="round-result-title">
           {isMatchOver
-            ? `Match Over — Team ${(matchWinnerTeam ?? 0) + 1} Wins!`
+            ? `Match Over — Team ${(matchWinnerTeam ?? 0) === 0 ? 'A' : 'B'} Wins!`
             : `Round ${summary.roundNumber} Result`}
         </h1>
       </div>
 
       {summary.voidReason === 'all_skipped' ? (
-        <p>Everyone skipped bidding. Round was void and cards are being re-dealt.</p>
+        <p>Everyone passed during bidding. Round was void and cards were redealt.</p>
       ) : (
         <>
           <p>
-            <strong>{bidderName}</strong> (Team {(summary.biddingTeam ?? 0) + 1})
-            bid <strong>{summary.bidAmount}</strong> with{' '}
+            <strong>{bidderName}</strong> (Team{' '}
+            {(summary.biddingTeam ?? 0) === 0 ? 'A' : 'B'}) bid{' '}
+            <strong>{summary.bidAmount}</strong> with{' '}
             <strong>
               {summary.trumpSuit
-                ? `${SUIT_INFO[summary.trumpSuit].symbol} ${SUIT_INFO[summary.trumpSuit].label}`
+                ? `${SUIT_META[summary.trumpSuit].symbol} ${SUIT_META[summary.trumpSuit].label}`
                 : '—'}
             </strong>{' '}
             as trump —{' '}
@@ -82,13 +161,13 @@ export function RoundResultDialog({
                 color: summary.bidMet ? 'var(--accent-emerald)' : 'var(--danger)',
               }}
             >
-              {summary.bidMet ? 'Dak Purno! (+Bid)' : 'Bid Failed (-Bid)'}
+              {summary.bidMet ? 'Bid Met (+Bid)' : 'Bid Missed (-Bid)'}
             </strong>
           </p>
 
           {summary.lastTrickVoided && (
             <p style={{ color: 'var(--accent-gold)', fontSize: '0.9rem' }}>
-              Note: Both Jokers clashed on the final trick, so that trick was void.
+              Both Jokers clashed on the final trick, so that trick was void.
             </p>
           )}
 
@@ -98,14 +177,14 @@ export function RoundResultDialog({
               <tr>
                 <th scope="col">Team</th>
                 <th scope="col">Tricks Won</th>
-                <th scope="col">Round Change</th>
-                <th scope="col">Total Score</th>
+                <th scope="col">Score Change</th>
+                <th scope="col">Match Total</th>
               </tr>
             </thead>
             <tbody>
               {[0, 1].map((teamIdx) => (
                 <tr key={teamIdx}>
-                  <th scope="row">Team {teamIdx + 1}</th>
+                  <th scope="row">Team {teamIdx === 0 ? 'A' : 'B'}</th>
                   <td>{summary.teamTricks[teamIdx]}</td>
                   <td>
                     {summary.scoreDeltas[teamIdx] > 0
@@ -140,13 +219,13 @@ export function RoundResultDialog({
               type="button"
               className="btn btn-primary"
               autoFocus
-              onClick={onRematch}
+              onClick={onPlayAgain}
             >
-              Play Rematch
+              Play again
             </button>
           ) : (
             <span style={{ alignSelf: 'center', color: 'var(--text-muted)' }}>
-              Waiting for host to start rematch...
+              Waiting for host to click Play again...
             </span>
           )
         ) : (
@@ -156,7 +235,7 @@ export function RoundResultDialog({
             autoFocus
             onClick={onNextRound}
           >
-            Deal Next Round
+            Next Round
           </button>
         )}
       </div>
@@ -181,9 +260,7 @@ export function LeaderboardDialog({
   const [loadingGlobal, setLoadingGlobal] = useState(false);
 
   useEffect(() => {
-    if (!room) {
-      setTab('global');
-    }
+    if (!room) setTab('global');
   }, [room]);
 
   useEffect(() => {
@@ -200,22 +277,16 @@ export function LeaderboardDialog({
     if (!open || tab !== 'global') return;
     let cancelled = false;
     setLoadingGlobal(true);
-    fetch('/api/leaderboard')
+    fetch(`${getApiBaseUrl()}/api/leaderboard`)
       .then((res) => res.json() as Promise<LeaderboardPayload>)
       .then((data) => {
-        if (!cancelled) {
-          setGlobalData(data);
-        }
+        if (!cancelled) setGlobalData(data);
       })
       .catch(() => {
-        if (!cancelled) {
-          setGlobalData(null);
-        }
+        if (!cancelled) setGlobalData(null);
       })
       .finally(() => {
-        if (!cancelled) {
-          setLoadingGlobal(false);
-        }
+        if (!cancelled) setLoadingGlobal(false);
       });
     return () => {
       cancelled = true;
@@ -278,7 +349,7 @@ export function LeaderboardDialog({
             {[0, 1].map((teamIdx) => (
               <div key={teamIdx} className={`team-column team-${teamIdx}`}>
                 <h2>
-                  Team {teamIdx + 1}: {room.teamScores[teamIdx]} pts
+                  Team {teamIdx === 0 ? 'A' : 'B'}: {room.teamScores[teamIdx]} pts
                 </h2>
                 <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
                   {room.seats
@@ -300,8 +371,8 @@ export function LeaderboardDialog({
                   <th scope="col">Rd</th>
                   <th scope="col">Bid</th>
                   <th scope="col">Tricks</th>
-                  <th scope="col">T1</th>
-                  <th scope="col">T2</th>
+                  <th scope="col">Team A</th>
+                  <th scope="col">Team B</th>
                 </tr>
               </thead>
               <tbody>
@@ -310,8 +381,8 @@ export function LeaderboardDialog({
                     <td>#{r.roundNumber}</td>
                     <td>
                       {r.voidReason === 'all_skipped'
-                        ? 'Void (All Skip)'
-                        : `T${(r.biddingTeam ?? 0) + 1} · ${r.bidAmount} ${r.trumpSuit ? SUIT_INFO[r.trumpSuit].symbol : ''}`}
+                        ? 'Void (All Pass)'
+                        : `Team ${(r.biddingTeam ?? 0) === 0 ? 'A' : 'B'} · ${r.bidAmount} ${r.trumpSuit ? SUIT_META[r.trumpSuit].symbol : ''}`}
                     </td>
                     <td>
                       {r.voidReason === 'all_skipped'
@@ -328,68 +399,34 @@ export function LeaderboardDialog({
         </>
       ) : (
         <div>
-          <p style={{ margin: '0 0 0.75rem', fontSize: '0.86rem', color: 'var(--text-muted)' }}>
-            {globalData?.configured
-              ? 'Synced live with Supabase.'
-              : 'Showing local session history (set SUPABASE_URL & SUPABASE_PUBLISHABLE_KEY in .env to persist across restarts).'}
-          </p>
-
           {loadingGlobal ? (
-            <p style={{ color: 'var(--text-muted)' }}>Loading global rankings...</p>
+            <p style={{ color: 'var(--text-muted)' }}>Loading rankings...</p>
           ) : !globalData || globalData.players.length === 0 ? (
             <p style={{ color: 'var(--text-muted)' }}>
-              No finished matches recorded yet. Complete a match to ±21 to appear here!
+              No finished matches recorded yet.
             </p>
           ) : (
-            <>
-              <table className="score-table">
-                <caption>Top Players</caption>
-                <thead>
-                  <tr>
-                    <th scope="col">Player</th>
-                    <th scope="col">Wins</th>
-                    <th scope="col">Matches</th>
-                    <th scope="col">Total Pts</th>
+            <table className="score-table">
+              <caption>Top Players</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Player</th>
+                  <th scope="col">Wins</th>
+                  <th scope="col">Matches</th>
+                  <th scope="col">Total Pts</th>
+                </tr>
+              </thead>
+              <tbody>
+                {globalData.players.map((p) => (
+                  <tr key={p.playerName}>
+                    <th scope="row">{p.playerName}</th>
+                    <td>{p.matchesWon}</td>
+                    <td>{p.matchesPlayed}</td>
+                    <td>{p.totalPoints}</td>
                   </tr>
-                </thead>
-                <tbody>
-                  {globalData.players.map((p) => (
-                    <tr key={p.playerName}>
-                      <th scope="row">{p.playerName}</th>
-                      <td>{p.matchesWon}</td>
-                      <td>{p.matchesPlayed}</td>
-                      <td>{p.totalPoints}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {globalData.recentMatches.length > 0 && (
-                <table className="score-table">
-                  <caption>Recent Matches</caption>
-                  <thead>
-                    <tr>
-                      <th scope="col">Room</th>
-                      <th scope="col">Mode</th>
-                      <th scope="col">Winner</th>
-                      <th scope="col">Score</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {globalData.recentMatches.slice(0, 8).map((m) => (
-                      <tr key={m.id}>
-                        <td>{m.roomCode}</td>
-                        <td>{m.mode}P</td>
-                        <td>Team {m.winnerTeam + 1}</td>
-                        <td>
-                          {m.team0Score} : {m.team1Score}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </>
+                ))}
+              </tbody>
+            </table>
           )}
         </div>
       )}
@@ -435,28 +472,28 @@ export function RulesDialog({ open, onClose }: RulesDialogProps) {
       </div>
       <ul style={{ paddingInlineStart: '1.25rem', display: 'grid', gap: '0.5rem' }}>
         <li>
-          <strong>Modes:</strong> 6 players (3v3, 9 cards each, full 54-card deck)
+          <strong>Modes:</strong> 6 players (3v3, 9 cards each, 54-card deck)
           or 4 players (2v2, 13 cards each, 2♦ &amp; 2♣ removed, both Jokers kept).
         </li>
         <li>
-          <strong>Bidding (Dak):</strong> Bid 5–9 tricks (10s/turn) or skip.
-          If everyone skips, cards are re-dealt. Winner picks Trump within 15s
-          and leads the first trick.
+          <strong>Bidding:</strong> Bid 5–9 tricks (10s/turn) or pass. If
+          everyone passes, cards are redealt. Highest bidder chooses Trump within
+          15s and leads the first trick.
         </li>
         <li>
-          <strong>Following Suit:</strong> Play a card of the led suit or a Joker
-          (&ldquo;wish&rdquo;). If void in the led suit, play any card (including trump).
+          <strong>Following Suit:</strong> Play a card of the led suit or a Joker.
+          If void in the led suit, play any card (including trump).
         </li>
         <li>
           <strong>Jokers:</strong> Jokers beat trump and Aces. Only the{' '}
           <em>first</em> Joker played in a trick counts. On the final trick, if
-          both Jokers clash, that trick is void!
+          two Jokers clash, that trick is void.
         </li>
         <li>
-          <strong>Dak Purno Scoring:</strong> Bidding team earns{' '}
-          <strong>+bid</strong> if they meet/exceed the bid, or{' '}
-          <strong>-bid</strong> if they fall short. First team to{' '}
-          <strong>+21</strong> wins (or opponent reaches <strong>-21</strong>).
+          <strong>Scoring:</strong> Bidding team earns <strong>+bid</strong> if
+          they meet/exceed the bid, or <strong>-bid</strong> if they miss. First
+          team to <strong>+21</strong> wins (or opponent reaches{' '}
+          <strong>-21</strong>).
         </li>
       </ul>
     </dialog>

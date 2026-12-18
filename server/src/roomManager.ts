@@ -3,70 +3,57 @@ import type { WebSocket } from 'ws';
 import {
   BID_TURN_MS,
   PLAY_TURN_MS,
-  SUITS,
   TRUMP_SELECTION_MS,
-  VALID_BIDS,
-  checkMatchWinner,
+  applyPureBid,
+  applyPureBidTimeout,
+  applyPureCardPlay,
+  applyPurePlayTimeout,
+  applyPureTrumpChoice,
+  applyPureTrumpTimeout,
   chooseBotBid,
   chooseBotCard,
   chooseBotTrump,
-  computeRoundScore,
-  dealHands,
-  determineTrickWinner,
+  createPureMatchState,
   getLegalMoves,
   getTeamForSeat,
   getTotalTricksPerRound,
-  type BidAction,
-  type Card,
+  startPureRound,
+  type BotDifficulty,
   type ClientMessage,
   type GameMode,
   type GamePhase,
   type MatchPlayerEntry,
-  type PlayedCard,
+  type PureMatchState,
   type RoomView,
   type RoundSummary,
   type SeatInfo,
   type SeatKind,
+  type SeatStatus,
   type ServerMessage,
   type Suit,
-  type TeamId,
-  type TrickResolution,
   type TurnDeadline,
 } from '@rong/shared';
+import type { CompletedMatchInput } from './leaderboardStore.js';
 
 interface SeatSlot {
   seatIndex: number;
   kind: SeatKind;
+  botDifficulty?: BotDifficulty;
   name: string;
   isHost: boolean;
   reconnectToken: string | null;
   ws: WebSocket | null;
-  hand: Card[];
 }
 
 interface RoomInternal {
   roomCode: string;
+  roomName: string;
   mode: GameMode;
-  localHotseat: boolean;
   phase: GamePhase;
-  roundNumber: number;
-  dealerSeatIndex: number;
   seats: SeatSlot[];
-  currentTurnSeatIndex: number | null;
+  match: PureMatchState | null;
   turnDeadline: TurnDeadline | null;
-  highestBid: number | null;
-  highestBidderSeatIndex: number | null;
-  bidHistory: BidAction[];
-  trumpSuit: Suit | null;
-  trickNumber: number;
-  currentTrick: PlayedCard[];
-  lastTrick: TrickResolution | null;
-  lastTrickVoided: boolean;
-  teamTricks: [number, number];
-  teamScores: [number, number];
-  roundHistory: RoundSummary[];
   lastRoundSummary: RoundSummary | null;
-  matchWinnerTeam: TeamId | null;
   statusMessage: string;
   turnTimer: ReturnType<typeof setTimeout> | null;
   botTimer: ReturnType<typeof setTimeout> | null;
@@ -79,22 +66,30 @@ interface SocketSession {
   reconnectToken: string;
 }
 
-const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const BOT_DELAY_MS = 650;
-const TRICK_PAUSE_MS = 1450;
-const VOID_REDEAL_PAUSE_MS = 2000;
+export interface RoomManagerOptions {
+  onMatchComplete?: (match: CompletedMatchInput) => void | Promise<void>;
+  botDelayMs?: number;
+  trickPauseMs?: number;
+  redealPauseMs?: number;
+}
 
-import type { CompletedMatchInput } from './leaderboardStore.js';
+const DEFAULT_BOT_DELAY_MS = 700;
+const DEFAULT_TRICK_PAUSE_MS = 950;
+const DEFAULT_REDEAL_PAUSE_MS = 1400;
 
 export class RoomManager {
   private rooms = new Map<string, RoomInternal>();
   private sessions = new Map<WebSocket, SocketSession>();
   private onMatchComplete?: (match: CompletedMatchInput) => void | Promise<void>;
+  private botDelayMs: number;
+  private trickPauseMs: number;
+  private redealPauseMs: number;
 
-  constructor(options?: {
-    onMatchComplete?: (match: CompletedMatchInput) => void | Promise<void>;
-  }) {
+  constructor(options?: RoomManagerOptions) {
     this.onMatchComplete = options?.onMatchComplete;
+    this.botDelayMs = options?.botDelayMs ?? DEFAULT_BOT_DELAY_MS;
+    this.trickPauseMs = options?.trickPauseMs ?? DEFAULT_TRICK_PAUSE_MS;
+    this.redealPauseMs = options?.redealPauseMs ?? DEFAULT_REDEAL_PAUSE_MS;
   }
 
   handleDisconnect(ws: WebSocket): void {
@@ -105,28 +100,16 @@ export class RoomManager {
     const room = this.rooms.get(session.roomCode);
     if (!room) return;
 
-    if (room.localHotseat) {
-      // In local hotseat, host ws serves all human seats.
-      for (const seat of room.seats) {
-        if (seat.ws === ws) {
-          seat.ws = null;
-        }
-      }
-    } else {
-      const seat = room.seats[session.seatIndex];
-      if (seat && seat.ws === ws) {
-        seat.ws = null;
-      }
+    const seat = room.seats[session.seatIndex];
+    if (seat && seat.ws === ws) {
+      seat.ws = null;
     }
 
     const anyConnected = room.seats.some((s) => s.ws !== null);
-    if (!anyConnected) {
-      // Keep room briefly or clean up immediately if still in lobby
-      if (room.phase === 'lobby') {
-        this.clearTimers(room);
-        this.rooms.delete(room.roomCode);
-        return;
-      }
+    if (!anyConnected && room.phase === 'lobby') {
+      this.clearTimers(room);
+      this.rooms.delete(room.roomCode);
+      return;
     }
 
     this.broadcastState(room);
@@ -135,7 +118,7 @@ export class RoomManager {
   handleMessage(ws: WebSocket, msg: ClientMessage): void {
     switch (msg.type) {
       case 'create_room':
-        this.createRoom(ws, msg.playerName, msg.mode, Boolean(msg.localHotseat));
+        this.createRoom(ws, msg.playerName, msg.mode, msg.roomName);
         break;
       case 'join_room':
         this.joinRoom(ws, msg.roomCode, msg.playerName, msg.reconnectToken);
@@ -147,7 +130,10 @@ export class RoomManager {
         this.updateRoomConfig(ws, msg.mode);
         break;
       case 'set_seat':
-        this.setSeat(ws, msg.seatIndex, msg.kind, msg.name);
+        this.setSeat(ws, msg.seatIndex, msg.kind, msg.name, msg.botDifficulty);
+        break;
+      case 'fill_bots':
+        this.fillBots(ws, msg.botDifficulty);
         break;
       case 'claim_seat':
         this.claimSeat(ws, msg.seatIndex);
@@ -156,19 +142,19 @@ export class RoomManager {
         this.startMatch(ws);
         break;
       case 'place_bid':
-        this.handlePlaceBid(ws, msg.bid, msg.asSeatIndex);
+        this.handlePlaceBid(ws, msg.bid);
         break;
       case 'select_trump':
-        this.handleSelectTrump(ws, msg.suit, msg.asSeatIndex);
+        this.handleSelectTrump(ws, msg.suit);
         break;
       case 'play_card':
-        this.handlePlayCard(ws, msg.cardId, msg.asSeatIndex);
+        this.handlePlayCard(ws, msg.cardId);
         break;
       case 'next_round':
         this.handleNextRound(ws);
         break;
       case 'rematch':
-        this.handleRematch(ws);
+        this.handleReturnToLobby(ws);
         break;
       case 'leave_room':
         this.leaveRoom(ws);
@@ -180,11 +166,12 @@ export class RoomManager {
     ws: WebSocket,
     rawName: string,
     mode: GameMode,
-    localHotseat: boolean,
+    rawRoomName?: string,
   ): void {
     this.leaveRoom(ws);
 
     const playerName = this.sanitizeName(rawName, 'Host');
+    const roomName = this.sanitizeName(rawRoomName ?? 'Friends Table', 'Friends Table');
     const validMode: GameMode = mode === 4 ? 4 : 6;
     const roomCode = this.generateRoomCode();
     const token = this.generateToken();
@@ -199,47 +186,29 @@ export class RoomManager {
           isHost: true,
           reconnectToken: token,
           ws,
-          hand: [],
         });
       } else {
         seats.push({
           seatIndex: i,
-          kind: 'bot',
-          name: `Bot ${i}`,
+          kind: 'empty',
+          name: 'Empty Seat',
           isHost: false,
           reconnectToken: null,
           ws: null,
-          hand: [],
         });
       }
     }
 
     const room: RoomInternal = {
       roomCode,
+      roomName,
       mode: validMode,
-      localHotseat,
       phase: 'lobby',
-      roundNumber: 0,
-      dealerSeatIndex: validMode - 1,
       seats,
-      currentTurnSeatIndex: null,
+      match: null,
       turnDeadline: null,
-      highestBid: null,
-      highestBidderSeatIndex: null,
-      bidHistory: [],
-      trumpSuit: null,
-      trickNumber: 0,
-      currentTrick: [],
-      lastTrick: null,
-      lastTrickVoided: false,
-      teamTricks: [0, 0],
-      teamScores: [0, 0],
-      roundHistory: [],
       lastRoundSummary: null,
-      matchWinnerTeam: null,
-      statusMessage: localHotseat
-        ? 'Local Pass & Play room created. Configure players and start!'
-        : `Room ${roomCode} created. Share the code with friends or play with bots!`,
+      statusMessage: `${roomName} #${roomCode} created. Invite friends or add bots!`,
       turnTimer: null,
       botTimer: null,
       transitionTimer: null,
@@ -263,10 +232,10 @@ export class RoomManager {
     rawName: string,
     reconnectToken?: string,
   ): void {
-    const roomCode = rawCode.trim().toUpperCase();
+    const roomCode = rawCode.trim().replace(/^#/, '');
     const room = this.rooms.get(roomCode);
     if (!room) {
-      this.sendError(ws, `Room "${roomCode}" not found.`);
+      this.sendError(ws, `Room #${roomCode || '?'} not found.`);
       return;
     }
 
@@ -280,17 +249,12 @@ export class RoomManager {
       }
     }
 
-    if (room.localHotseat) {
-      this.sendError(ws, 'This room is configured for Local Pass & Play.');
-      return;
-    }
-
     const playerName = this.sanitizeName(rawName, 'Player');
 
-    // Prefer an unoccupied human seat; in lobby, allow replacing a bot seat.
-    let targetSeat = room.seats.find(
-      (s) => s.kind === 'human' && s.ws === null,
-    );
+    let targetSeat = room.seats.find((s) => s.kind === 'empty');
+    if (!targetSeat) {
+      targetSeat = room.seats.find((s) => s.kind === 'human' && s.ws === null);
+    }
     if (!targetSeat && room.phase === 'lobby') {
       targetSeat = room.seats.find((s) => s.kind === 'bot');
     }
@@ -304,6 +268,7 @@ export class RoomManager {
 
     const token = this.generateToken();
     targetSeat.kind = 'human';
+    targetSeat.botDifficulty = undefined;
     targetSeat.name = playerName;
     targetSeat.reconnectToken = token;
     targetSeat.ws = ws;
@@ -314,7 +279,8 @@ export class RoomManager {
       reconnectToken: token,
     });
 
-    room.statusMessage = `${playerName} joined Seat ${targetSeat.seatIndex + 1} (Team ${getTeamForSeat(targetSeat.seatIndex) + 1}).`;
+    const teamLabel = getTeamForSeat(targetSeat.seatIndex) === 0 ? 'Team A' : 'Team B';
+    room.statusMessage = `${playerName} joined Seat ${targetSeat.seatIndex + 1} (${teamLabel}).`;
     this.send(ws, {
       type: 'room_joined',
       roomCode,
@@ -329,10 +295,10 @@ export class RoomManager {
     rawCode: string,
     reconnectToken: string,
   ): void {
-    const roomCode = rawCode.trim().toUpperCase();
+    const roomCode = rawCode.trim().replace(/^#/, '');
     const room = this.rooms.get(roomCode);
     if (!room) {
-      this.sendError(ws, `Room "${roomCode}" no longer exists.`);
+      this.sendError(ws, `Room #${roomCode} no longer exists.`);
       return;
     }
 
@@ -388,20 +354,18 @@ export class RoomManager {
         } else {
           newSeats.push({
             seatIndex: i,
-            kind: 'bot',
-            name: `Bot ${i}`,
+            kind: 'empty',
+            name: 'Empty Seat',
             isHost: false,
             reconnectToken: null,
             ws: null,
-            hand: [],
           });
         }
       }
 
-      // Disconnect any players seated in removed slots (seats 4 or 5 when shrinking 6 -> 4)
       for (let i = mode; i < oldSeats.length; i += 1) {
         const removed = oldSeats[i];
-        if (removed.ws && !room.localHotseat) {
+        if (removed.ws) {
           this.sessions.delete(removed.ws);
           this.sendError(removed.ws, 'Room switched to 4-player mode; your seat was removed.');
         }
@@ -409,7 +373,6 @@ export class RoomManager {
 
       room.mode = mode;
       room.seats = newSeats;
-      room.dealerSeatIndex = mode - 1;
       room.statusMessage = `Switched to ${mode}-player mode.`;
       this.broadcastState(room);
     }
@@ -420,6 +383,7 @@ export class RoomManager {
     seatIndex: number,
     kind: SeatKind,
     name?: string,
+    botDifficulty?: BotDifficulty,
   ): void {
     const ctx = this.requireHostInLobby(ws);
     if (!ctx) return;
@@ -431,31 +395,64 @@ export class RoomManager {
     }
 
     const seat = room.seats[seatIndex];
-    if (seat.isHost && kind === 'bot') {
+    if (seat.isHost && kind !== 'human') {
       this.sendError(ws, 'Host seat must remain human.');
       return;
     }
 
-    if (kind === 'bot') {
-      if (seat.ws && !room.localHotseat) {
+    if (kind === 'empty') {
+      if (seat.ws) {
+        this.sessions.delete(seat.ws);
+        this.sendError(seat.ws, 'Host cleared your seat.');
+      }
+      seat.kind = 'empty';
+      seat.botDifficulty = undefined;
+      seat.ws = null;
+      seat.reconnectToken = null;
+      seat.name = 'Empty Seat';
+    } else if (kind === 'bot') {
+      if (seat.ws) {
         this.sessions.delete(seat.ws);
         this.sendError(seat.ws, 'Host replaced your seat with a bot.');
       }
+      const difficulty: BotDifficulty = botDifficulty ?? 'medium';
+      const diffLabel = difficulty.charAt(0).toUpperCase() + difficulty.slice(1);
       seat.kind = 'bot';
+      seat.botDifficulty = difficulty;
       seat.ws = null;
       seat.reconnectToken = null;
-      seat.name = this.sanitizeName(name ?? `Bot ${seatIndex}`, `Bot ${seatIndex}`);
+      seat.name = this.sanitizeName(
+        name ?? `Bot ${seatIndex + 1} (${diffLabel})`,
+        `Bot ${seatIndex + 1}`,
+      );
     } else {
       seat.kind = 'human';
-      if (room.localHotseat) {
-        seat.name = this.sanitizeName(name ?? `Player ${seatIndex + 1}`, `Player ${seatIndex + 1}`);
-      } else if (!seat.ws) {
+      seat.botDifficulty = undefined;
+      if (!seat.ws) {
         seat.name = this.sanitizeName(name ?? 'Open Seat', 'Open Seat');
       } else if (name) {
         seat.name = this.sanitizeName(name, seat.name);
       }
     }
 
+    this.broadcastState(room);
+  }
+
+  private fillBots(ws: WebSocket, botDifficulty?: BotDifficulty): void {
+    const ctx = this.requireHostInLobby(ws);
+    if (!ctx) return;
+    const { room } = ctx;
+    const difficulty: BotDifficulty = botDifficulty ?? 'medium';
+    const diffLabel = difficulty.charAt(0).toUpperCase() + difficulty.slice(1);
+
+    for (const seat of room.seats) {
+      if (seat.kind === 'empty') {
+        seat.kind = 'bot';
+        seat.botDifficulty = difficulty;
+        seat.name = `Bot ${seat.seatIndex + 1} (${diffLabel})`;
+      }
+    }
+    room.statusMessage = 'Filled empty seats with bots.';
     this.broadcastState(room);
   }
 
@@ -466,10 +463,6 @@ export class RoomManager {
 
     if (room.phase !== 'lobby') {
       this.sendError(ws, 'Seats can only be switched in the lobby.');
-      return;
-    }
-    if (room.localHotseat) {
-      this.sendError(ws, 'Not available in Pass & Play mode.');
       return;
     }
     if (targetSeatIndex < 0 || targetSeatIndex >= room.mode) {
@@ -485,18 +478,19 @@ export class RoomManager {
       return;
     }
 
-    // Swap player into targetSeat and mark old seat as bot or open human
     const playerName = currentSeat.name;
     const wasHost = currentSeat.isHost;
     const token = currentSeat.reconnectToken ?? this.generateToken();
 
-    currentSeat.kind = 'bot';
-    currentSeat.name = `Bot ${currentSeat.seatIndex}`;
+    currentSeat.kind = 'empty';
+    currentSeat.botDifficulty = undefined;
+    currentSeat.name = 'Empty Seat';
     currentSeat.isHost = false;
     currentSeat.reconnectToken = null;
     currentSeat.ws = null;
 
     targetSeat.kind = 'human';
+    targetSeat.botDifficulty = undefined;
     targetSeat.name = playerName;
     targetSeat.isHost = wasHost;
     targetSeat.reconnectToken = token;
@@ -520,30 +514,38 @@ export class RoomManager {
     if (!ctx) return;
     const { room } = ctx;
 
-    if (!room.localHotseat) {
-      const unoccupiedHuman = room.seats.some(
-        (s) => s.kind === 'human' && s.ws === null,
-      );
-      if (unoccupiedHuman) {
-        this.sendError(
-          ws,
-          'An open human seat has no player yet. Wait for them to join or switch that seat to a Bot.',
-        );
-        return;
-      }
+    if (room.seats.some((s) => s.kind === 'empty')) {
+      this.sendError(ws, 'Fill all seats before starting the match.');
+      return;
     }
 
-    this.resetMatchState(room);
-    this.startNewRound(room);
+    const unoccupiedHuman = room.seats.some(
+      (s) => s.kind === 'human' && s.ws === null,
+    );
+    if (unoccupiedHuman) {
+      this.sendError(ws, 'Wait for all human seats to connect or replace with a bot.');
+      return;
+    }
+
+    this.clearTimers(room);
+    const initialMatch = createPureMatchState(room.mode);
+    room.match = initialMatch;
+    room.lastRoundSummary = null;
+    room.phase = initialMatch.phase;
+    const firstSeat = initialMatch.currentTurnSeatIndex!;
+    room.statusMessage = `Round ${initialMatch.roundNumber} dealt! ${room.seats[firstSeat].name} opens bidding.`;
+
+    this.scheduleTurn(room);
+    this.broadcastState(room);
   }
 
-  private handleRematch(ws: WebSocket): void {
+  private handleReturnToLobby(ws: WebSocket): void {
     const ctx = this.requireSession(ws);
     if (!ctx) return;
     const { room, session } = ctx;
 
     if (!room.seats[session.seatIndex].isHost) {
-      this.sendError(ws, 'Only the host can start a rematch.');
+      this.sendError(ws, 'Only the host can return the room to lobby.');
       return;
     }
     if (room.phase !== 'match_over') {
@@ -551,8 +553,13 @@ export class RoomManager {
       return;
     }
 
-    this.resetMatchState(room);
-    this.startNewRound(room);
+    this.clearTimers(room);
+    room.match = null;
+    room.phase = 'lobby';
+    room.turnDeadline = null;
+    room.lastRoundSummary = null;
+    room.statusMessage = 'Returned to lobby with the same players. Ready for a new match!';
+    this.broadcastState(room);
   }
 
   private handleNextRound(ws: WebSocket): void {
@@ -560,356 +567,219 @@ export class RoomManager {
     if (!ctx) return;
     const { room } = ctx;
 
-    if (room.phase !== 'round_result') {
+    if (room.phase !== 'round_result' || !room.match) {
       return;
     }
 
-    this.startNewRound(room);
-  }
-
-  private resetMatchState(room: RoomInternal): void {
     this.clearTimers(room);
-    room.roundNumber = 0;
-    room.dealerSeatIndex = room.mode - 1;
-    room.teamScores = [0, 0];
-    room.roundHistory = [];
+    room.match = startPureRound(room.match);
+    room.phase = room.match.phase;
     room.lastRoundSummary = null;
-    room.matchWinnerTeam = null;
-  }
-
-  private startNewRound(room: RoomInternal): void {
-    this.clearTimers(room);
-
-    if (room.roundNumber === 0) {
-      room.dealerSeatIndex = room.mode - 1;
-    } else {
-      room.dealerSeatIndex = (room.dealerSeatIndex + 1) % room.mode;
-    }
-    room.roundNumber += 1;
-
-    const hands = dealHands(room.mode);
-    for (let i = 0; i < room.mode; i += 1) {
-      room.seats[i].hand = hands[i];
-    }
-
-    room.phase = 'bidding';
-    room.highestBid = null;
-    room.highestBidderSeatIndex = null;
-    room.bidHistory = [];
-    room.trumpSuit = null;
-    room.trickNumber = 0;
-    room.currentTrick = [];
-    room.lastTrick = null;
-    room.lastTrickVoided = false;
-    room.teamTricks = [0, 0];
-    room.lastRoundSummary = null;
-
-    const firstBidder = (room.dealerSeatIndex + 1) % room.mode;
-    room.currentTurnSeatIndex = firstBidder;
-    room.statusMessage = `Round ${room.roundNumber} dealt! ${room.seats[firstBidder].name} opens bidding.`;
-
-    this.scheduleTurn(room, 'bidding', firstBidder, BID_TURN_MS);
+    const firstSeat = room.match.currentTurnSeatIndex!;
+    room.statusMessage = `Round ${room.match.roundNumber} dealt! ${room.seats[firstSeat].name} opens bidding.`;
+    this.scheduleTurn(room);
     this.broadcastState(room);
   }
 
-  private handlePlaceBid(
-    ws: WebSocket,
-    bid: number | 'skip',
-    asSeatIndex?: number,
-  ): void {
+  private handlePlaceBid(ws: WebSocket, bid: number | 'skip'): void {
     const ctx = this.requireSession(ws);
     if (!ctx) return;
     const { room, session } = ctx;
 
-    if (room.phase !== 'bidding') {
+    if (!room.match || room.phase !== 'bidding') {
       this.sendError(ws, 'Not currently in bidding phase.');
       return;
     }
-
-    const actingSeat = this.resolveActingSeat(room, session.seatIndex, asSeatIndex);
-    if (actingSeat === null || room.currentTurnSeatIndex !== actingSeat) {
+    if (room.match.currentTurnSeatIndex !== session.seatIndex) {
       this.sendError(ws, 'It is not your turn to bid.');
       return;
     }
 
-    this.applyBid(room, actingSeat, bid, false);
+    const prevRedealCount = room.match.redealCount;
+    try {
+      const next = applyPureBid(
+        room.match,
+        session.seatIndex,
+        bid === 'skip' ? 'pass' : bid,
+      );
+      this.afterBidState(room, next, session.seatIndex, bid, false, prevRedealCount);
+    } catch (err) {
+      this.sendError(ws, err instanceof Error ? err.message : 'Invalid bid.');
+    }
   }
 
-  private applyBid(
+  private afterBidState(
     room: RoomInternal,
-    seatIndex: number,
+    next: PureMatchState,
+    actorSeat: number,
     bid: number | 'skip',
     timedOut: boolean,
+    prevRedealCount: number,
   ): void {
-    if (bid !== 'skip') {
-      if (
-        !VALID_BIDS.includes(bid as (typeof VALID_BIDS)[number]) ||
-        (room.highestBid !== null && bid <= room.highestBid)
-      ) {
-        const ws = room.seats[seatIndex].ws;
-        if (ws && !timedOut) {
-          this.sendError(ws, 'Bid must be between 5 and 9 and higher than the current bid.');
-        }
-        return;
-      }
-      room.highestBid = bid;
-      room.highestBidderSeatIndex = seatIndex;
-    }
-
     this.clearTimers(room);
-    room.bidHistory.push({ seatIndex, bid });
+    room.match = next;
 
-    const actor = room.seats[seatIndex];
-    const bidText =
-      bid === 'skip'
-        ? timedOut
-          ? `${actor.name} timed out (skipped).`
-          : `${actor.name} skipped.`
-        : `${actor.name} bid ${bid}!`;
-
-    if (room.bidHistory.length >= room.mode) {
-      if (room.highestBidderSeatIndex === null || room.highestBid === null) {
-        // Everyone skipped — current round is void, scores stay, deal again
-        const voidSummary: RoundSummary = {
-          roundNumber: room.roundNumber,
-          voidReason: 'all_skipped',
-          bidderSeatIndex: null,
-          biddingTeam: null,
-          bidAmount: null,
-          trumpSuit: null,
-          teamTricks: [0, 0],
-          bidMet: null,
-          scoreDeltas: [0, 0],
-          teamTotalsAfter: [...room.teamScores] as [number, number],
-          lastTrickVoided: false,
-        };
-        room.lastRoundSummary = voidSummary;
-        room.roundHistory.push(voidSummary);
-        room.currentTurnSeatIndex = null;
-        room.turnDeadline = null;
-        room.statusMessage = 'All players skipped! Round is void — re-dealing cards...';
-        this.broadcastState(room);
-
-        room.transitionTimer = setTimeout(() => {
-          this.startNewRound(room);
-        }, VOID_REDEAL_PAUSE_MS);
-        return;
-      }
-
-      const winnerSeat = room.highestBidderSeatIndex;
-      room.phase = 'trump_selection';
-      room.currentTurnSeatIndex = winnerSeat;
-      room.statusMessage = `${room.seats[winnerSeat].name} won the bid (${room.highestBid})! Selecting trump suit...`;
-
-      this.scheduleTurn(room, 'trump_selection', winnerSeat, TRUMP_SELECTION_MS);
+    if (next.redealCount > prevRedealCount) {
+      const voidSummary = next.roundHistory[next.roundHistory.length - 1] ?? null;
+      room.lastRoundSummary = voidSummary;
+      room.phase = 'bidding';
+      room.statusMessage = `All players passed! Round void — redealt Round ${next.roundNumber}.`;
+      this.scheduleTurn(room);
       this.broadcastState(room);
       return;
     }
 
-    const nextSeat = (seatIndex + 1) % room.mode;
-    room.currentTurnSeatIndex = nextSeat;
-    room.statusMessage = `${bidText} ${room.seats[nextSeat].name}'s turn to bid.`;
-    this.scheduleTurn(room, 'bidding', nextSeat, BID_TURN_MS);
+    room.phase = next.phase;
+    const actor = room.seats[actorSeat];
+    const bidLabel =
+      bid === 'skip'
+        ? timedOut
+          ? `${actor.name} timed out (passed).`
+          : `${actor.name} passed.`
+        : `${actor.name} bid ${bid}!`;
+
+    if (next.phase === 'trump_selection') {
+      const winner = room.seats[next.highestBidderSeatIndex!];
+      room.statusMessage = `${winner.name} won the bid (${next.highestBid})! Selecting trump suit...`;
+    } else {
+      const nextActor = room.seats[next.currentTurnSeatIndex!];
+      room.statusMessage = `${bidLabel} ${nextActor.name}'s turn to bid.`;
+    }
+
+    this.scheduleTurn(room);
     this.broadcastState(room);
   }
 
-  private handleSelectTrump(
-    ws: WebSocket,
-    suit: Suit,
-    asSeatIndex?: number,
-  ): void {
+  private handleSelectTrump(ws: WebSocket, suit: Suit): void {
     const ctx = this.requireSession(ws);
     if (!ctx) return;
     const { room, session } = ctx;
 
-    if (room.phase !== 'trump_selection') {
+    if (!room.match || room.phase !== 'trump_selection') {
       this.sendError(ws, 'Not currently selecting trump suit.');
       return;
     }
-
-    const actingSeat = this.resolveActingSeat(room, session.seatIndex, asSeatIndex);
-    if (actingSeat === null || room.currentTurnSeatIndex !== actingSeat) {
+    if (room.match.currentTurnSeatIndex !== session.seatIndex) {
       this.sendError(ws, 'Only the highest bidder can choose the trump suit.');
       return;
     }
 
-    if (!SUITS.includes(suit)) {
-      this.sendError(ws, 'Invalid trump suit.');
-      return;
+    try {
+      const next = applyPureTrumpChoice(room.match, session.seatIndex, suit);
+      this.afterTrumpState(room, next, session.seatIndex, false);
+    } catch (err) {
+      this.sendError(ws, err instanceof Error ? err.message : 'Invalid trump suit.');
     }
-
-    this.applyTrumpSelection(room, actingSeat, suit, false);
   }
 
-  private applyTrumpSelection(
+  private afterTrumpState(
     room: RoomInternal,
-    seatIndex: number,
-    suit: Suit,
+    next: PureMatchState,
+    actorSeat: number,
     timedOut: boolean,
   ): void {
     this.clearTimers(room);
-    room.trumpSuit = suit;
-    room.phase = 'playing';
-    room.trickNumber = 1;
-    room.currentTrick = [];
-    room.currentTurnSeatIndex = seatIndex;
-
+    room.match = next;
+    room.phase = next.phase;
+    const suit = next.trumpSuit!;
     const suitLabel = suit.charAt(0).toUpperCase() + suit.slice(1);
+    const leader = room.seats[actorSeat];
     room.statusMessage = timedOut
-      ? `Time ran out — random trump suit chosen: ${suitLabel}s! ${room.seats[seatIndex].name} leads.`
-      : `${room.seats[seatIndex].name} chose ${suitLabel}s as trump! ${room.seats[seatIndex].name} leads.`;
+      ? `Trump timer expired — chose ${suitLabel}s! ${leader.name} leads.`
+      : `${leader.name} chose ${suitLabel}s as trump! ${leader.name} leads.`;
 
-    this.scheduleTurn(room, 'playing', seatIndex, PLAY_TURN_MS);
+    this.scheduleTurn(room);
     this.broadcastState(room);
   }
 
-  private handlePlayCard(
-    ws: WebSocket,
-    cardId: string,
-    asSeatIndex?: number,
-  ): void {
+  private handlePlayCard(ws: WebSocket, cardId: string): void {
     const ctx = this.requireSession(ws);
     if (!ctx) return;
     const { room, session } = ctx;
 
-    if (room.phase !== 'playing') {
+    if (!room.match || room.phase !== 'playing') {
       this.sendError(ws, 'Not currently in card play phase.');
       return;
     }
-
-    const actingSeat = this.resolveActingSeat(room, session.seatIndex, asSeatIndex);
-    if (actingSeat === null || room.currentTurnSeatIndex !== actingSeat) {
+    if (room.match.currentTurnSeatIndex !== session.seatIndex) {
       this.sendError(ws, 'It is not your turn to play.');
       return;
     }
 
-    const seat = room.seats[actingSeat];
-    const legal = getLegalMoves(seat.hand, room.currentTrick);
-    const chosen = legal.find((c) => c.id === cardId);
-    if (!chosen) {
-      this.sendError(ws, 'Illegal card play. You must follow the led suit or play a Joker.');
-      return;
+    try {
+      const prevTrickNum = room.match.trickNumber;
+      const next = applyPureCardPlay(room.match, session.seatIndex, cardId);
+      this.afterCardPlayState(room, next, session.seatIndex, prevTrickNum, false);
+    } catch (err) {
+      this.sendError(ws, err instanceof Error ? err.message : 'Illegal card play.');
     }
-
-    this.applyCardPlay(room, actingSeat, chosen, false);
   }
 
-  private applyCardPlay(
+  private afterCardPlayState(
     room: RoomInternal,
-    seatIndex: number,
-    card: Card,
+    next: PureMatchState,
+    actorSeat: number,
+    prevTrickNum: number,
     timedOut: boolean,
   ): void {
     this.clearTimers(room);
-    const seat = room.seats[seatIndex];
-    seat.hand = seat.hand.filter((c) => c.id !== card.id);
-    room.currentTrick.push({ seatIndex, card });
+    room.match = next;
 
-    if (room.currentTrick.length < room.mode) {
-      const nextSeat = (seatIndex + 1) % room.mode;
-      room.currentTurnSeatIndex = nextSeat;
+    const trickCompleted =
+      next.trickNumber > prevTrickNum ||
+      next.phase === 'round_result' ||
+      next.phase === 'match_over';
+
+    if (!trickCompleted) {
+      room.phase = 'playing';
+      const nextSeat = room.seats[next.currentTurnSeatIndex!];
       room.statusMessage = timedOut
-        ? `${seat.name} timed out (auto-played). ${room.seats[nextSeat].name}'s turn.`
-        : `${room.seats[nextSeat].name}'s turn to play.`;
-      this.scheduleTurn(room, 'playing', nextSeat, PLAY_TURN_MS);
+        ? `${room.seats[actorSeat].name} timed out (auto-played). ${nextSeat.name}'s turn.`
+        : `${nextSeat.name}'s turn to play.`;
+      this.scheduleTurn(room);
       this.broadcastState(room);
       return;
     }
 
-    // Trick complete
-    const totalTricks = getTotalTricksPerRound(room.mode);
-    const isLastTrick = room.trickNumber === totalTricks;
-    const evalResult = determineTrickWinner(
-      room.currentTrick,
-      room.trumpSuit!,
-      isLastTrick,
-    );
-
-    const resolution: TrickResolution = {
-      trickNumber: room.trickNumber,
-      cards: [...room.currentTrick],
-      winnerSeatIndex: evalResult.winnerSeatIndex,
-      winnerTeam: evalResult.winnerTeam,
-      isVoid: evalResult.isVoid,
-      reason: evalResult.reason,
-    };
-
-    room.lastTrick = resolution;
+    // Show completed trick briefly on table before advancing
+    const res = next.lastTrick!;
     room.phase = 'trick_resolution';
-    room.currentTurnSeatIndex = null;
     room.turnDeadline = null;
 
-    if (evalResult.isVoid) {
-      room.lastTrickVoided = true;
-      room.statusMessage =
-        'Both Jokers clashed on the final trick! Trick is void.';
+    if (res.isVoid) {
+      room.statusMessage = 'Both Jokers clashed on the final trick! Trick is void.';
     } else {
-      const winnerSeat = evalResult.winnerSeatIndex!;
-      const winnerTeam = evalResult.winnerTeam!;
-      room.teamTricks[winnerTeam] += 1;
-      room.statusMessage = `${room.seats[winnerSeat].name} (Team ${winnerTeam + 1}) won trick ${room.trickNumber}!`;
+      const winnerSeat = room.seats[res.winnerSeatIndex!];
+      const teamLabel = res.winnerTeam === 0 ? 'Team A' : 'Team B';
+      room.statusMessage = `${winnerSeat.name} (${teamLabel}) won trick ${res.trickNumber}!`;
     }
 
     this.broadcastState(room);
 
     room.transitionTimer = setTimeout(() => {
-      if (room.trickNumber < totalTricks) {
-        room.trickNumber += 1;
-        room.currentTrick = [];
+      if (!room.match) return;
+      if (next.phase === 'playing') {
         room.phase = 'playing';
-        const leaderSeat = resolution.winnerSeatIndex ?? room.highestBidderSeatIndex!;
-        room.currentTurnSeatIndex = leaderSeat;
-        room.statusMessage = `Trick ${room.trickNumber}/${totalTricks} — ${room.seats[leaderSeat].name} leads.`;
-        this.scheduleTurn(room, 'playing', leaderSeat, PLAY_TURN_MS);
+        const leader = room.seats[next.currentTurnSeatIndex!];
+        room.statusMessage = `Trick ${next.trickNumber}/${getTotalTricksPerRound(room.mode)} — ${leader.name} leads.`;
+        this.scheduleTurn(room);
         this.broadcastState(room);
       } else {
-        this.finishRound(room);
+        this.finalizeRoundOrMatch(room, next);
       }
-    }, TRICK_PAUSE_MS);
+    }, this.trickPauseMs);
   }
 
-  private finishRound(room: RoomInternal): void {
+  private finalizeRoundOrMatch(room: RoomInternal, next: PureMatchState): void {
     this.clearTimers(room);
-
-    const bidderSeat = room.highestBidderSeatIndex!;
-    const biddingTeam = getTeamForSeat(bidderSeat);
-    const bidAmount = room.highestBid!;
-
-    const { bidMet, scoreDeltas } = computeRoundScore(
-      biddingTeam,
-      bidAmount,
-      room.teamTricks,
-    );
-
-    room.teamScores = [
-      room.teamScores[0] + scoreDeltas[0],
-      room.teamScores[1] + scoreDeltas[1],
-    ];
-
-    const summary: RoundSummary = {
-      roundNumber: room.roundNumber,
-      voidReason: null,
-      bidderSeatIndex: bidderSeat,
-      biddingTeam,
-      bidAmount,
-      trumpSuit: room.trumpSuit,
-      teamTricks: [...room.teamTricks] as [number, number],
-      bidMet,
-      scoreDeltas,
-      teamTotalsAfter: [...room.teamScores] as [number, number],
-      lastTrickVoided: room.lastTrickVoided,
-    };
-
+    const summary = next.roundHistory[next.roundHistory.length - 1] ?? null;
     room.lastRoundSummary = summary;
-    room.roundHistory.push(summary);
-    room.currentTurnSeatIndex = null;
+    room.phase = next.phase;
     room.turnDeadline = null;
 
-    const matchWinner = checkMatchWinner(room.teamScores);
-    if (matchWinner !== null) {
-      room.phase = 'match_over';
-      room.matchWinnerTeam = matchWinner;
-      room.statusMessage = `Match over! Team ${matchWinner + 1} wins (${room.teamScores[0]} to ${room.teamScores[1]}).`;
+    if (next.phase === 'match_over') {
+      const winLabel = next.matchWinnerTeam === 0 ? 'Team A' : 'Team B';
+      room.statusMessage = `Match over! ${winLabel} wins (${next.teamScores[0]} to ${next.teamScores[1]}).`;
       const players: MatchPlayerEntry[] = room.seats.map((seat) => ({
         seatIndex: seat.seatIndex,
         team: getTeamForSeat(seat.seatIndex),
@@ -920,114 +790,125 @@ export class RoomManager {
         this.onMatchComplete?.({
           roomCode: room.roomCode,
           mode: room.mode,
-          winnerTeam: matchWinner,
-          team0Score: room.teamScores[0],
-          team1Score: room.teamScores[1],
-          roundsPlayed: room.roundHistory.length,
+          winnerTeam: next.matchWinnerTeam!,
+          team0Score: next.teamScores[0],
+          team1Score: next.teamScores[1],
+          roundsPlayed: next.roundHistory.length,
           players,
         }),
       ).catch((err) => {
         console.error('Failed to persist match result:', err);
       });
-    } else {
-      room.phase = 'round_result';
-      room.statusMessage = bidMet
-        ? `Dak Purno! Team ${biddingTeam + 1} made ${bidAmount} (+${bidAmount}).`
-        : `Bid failed! Team ${biddingTeam + 1} needed ${bidAmount}, won ${room.teamTricks[biddingTeam]} (-${bidAmount}).`;
+    } else if (summary) {
+      const teamLabel = summary.biddingTeam === 0 ? 'Team A' : 'Team B';
+      room.statusMessage = summary.bidMet
+        ? `${teamLabel} made their bid of ${summary.bidAmount} (+${summary.bidAmount}).`
+        : `${teamLabel} missed their bid of ${summary.bidAmount} (-${summary.bidAmount}).`;
     }
 
     this.broadcastState(room);
   }
 
-  private scheduleTurn(
-    room: RoomInternal,
-    phase: 'bidding' | 'trump_selection' | 'playing',
-    seatIndex: number,
-    durationMs: number,
-  ): void {
+  private scheduleTurn(room: RoomInternal): void {
+    const match = room.match;
+    if (
+      !match ||
+      match.currentTurnSeatIndex === null ||
+      (match.phase !== 'bidding' &&
+        match.phase !== 'trump_selection' &&
+        match.phase !== 'playing')
+    ) {
+      room.turnDeadline = null;
+      return;
+    }
+
+    const phase = match.phase;
+    const seatIndex = match.currentTurnSeatIndex;
     const seat = room.seats[seatIndex];
-    const expiresAtMs = Date.now() + durationMs;
-    room.turnDeadline = { seatIndex, phase, expiresAtMs, durationMs };
+    const durationMs =
+      phase === 'trump_selection'
+        ? TRUMP_SELECTION_MS
+        : phase === 'bidding'
+          ? BID_TURN_MS
+          : PLAY_TURN_MS;
+
+    room.turnDeadline = {
+      seatIndex,
+      phase,
+      expiresAtMs: Date.now() + durationMs,
+      durationMs,
+    };
 
     if (seat.kind === 'bot') {
       room.botTimer = setTimeout(() => {
-        this.executeBotAction(room, phase, seatIndex);
-      }, BOT_DELAY_MS);
+        this.executeBotTurn(room, phase, seatIndex);
+      }, this.botDelayMs);
       return;
     }
 
     room.turnTimer = setTimeout(() => {
-      if (room.phase !== phase || room.currentTurnSeatIndex !== seatIndex) {
+      if (!room.match || room.phase !== phase || room.match.currentTurnSeatIndex !== seatIndex) {
         return;
       }
       if (phase === 'bidding') {
-        this.applyBid(room, seatIndex, 'skip', true);
+        const prevRedeal = room.match.redealCount;
+        const next = applyPureBidTimeout(room.match);
+        this.afterBidState(room, next, seatIndex, 'skip', true, prevRedeal);
       } else if (phase === 'trump_selection') {
-        const randomSuit = SUITS[Math.floor(Math.random() * SUITS.length)];
-        this.applyTrumpSelection(room, seatIndex, randomSuit, true);
+        const next = applyPureTrumpTimeout(room.match);
+        this.afterTrumpState(room, next, seatIndex, true);
       } else if (phase === 'playing') {
-        const legal = getLegalMoves(seat.hand, room.currentTrick);
-        const randomCard = legal[Math.floor(Math.random() * legal.length)];
-        this.applyCardPlay(room, seatIndex, randomCard, true);
+        const prevTrick = room.match.trickNumber;
+        const next = applyPurePlayTimeout(room.match);
+        this.afterCardPlayState(room, next, seatIndex, prevTrick, true);
       }
     }, durationMs);
   }
 
-  private executeBotAction(
+  private executeBotTurn(
     room: RoomInternal,
     phase: 'bidding' | 'trump_selection' | 'playing',
     seatIndex: number,
   ): void {
-    if (room.phase !== phase || room.currentTurnSeatIndex !== seatIndex) {
+    const match = room.match;
+    if (!match || room.phase !== phase || match.currentTurnSeatIndex !== seatIndex) {
       return;
     }
     const seat = room.seats[seatIndex];
+    const difficulty: BotDifficulty = seat.botDifficulty ?? 'medium';
+    const hand = match.hands[seatIndex];
 
     if (phase === 'bidding') {
-      const bid = chooseBotBid(seat.hand, room.highestBid, room.mode);
-      this.applyBid(room, seatIndex, bid, false);
+      const prevRedeal = match.redealCount;
+      const botBid = chooseBotBid(hand, match.highestBid, room.mode, difficulty);
+      const next = applyPureBid(
+        match,
+        seatIndex,
+        botBid === 'skip' ? 'pass' : botBid,
+      );
+      this.afterBidState(room, next, seatIndex, botBid, false, prevRedeal);
     } else if (phase === 'trump_selection') {
-      const suit = chooseBotTrump(seat.hand);
-      this.applyTrumpSelection(room, seatIndex, suit, false);
+      const suit = chooseBotTrump(hand, difficulty, room.mode);
+      const next = applyPureTrumpChoice(match, seatIndex, suit);
+      this.afterTrumpState(room, next, seatIndex, false);
     } else if (phase === 'playing') {
+      const prevTrick = match.trickNumber;
       const card = chooseBotCard({
-        hand: seat.hand,
-        currentTrick: room.currentTrick,
-        trumpSuit: room.trumpSuit!,
+        hand,
+        currentTrick: match.currentTrick,
+        trumpSuit: match.trumpSuit!,
         seatIndex,
         mode: room.mode,
-        trickNumber: room.trickNumber,
-        teamTricks: room.teamTricks,
-        biddingTeam: getTeamForSeat(room.highestBidderSeatIndex!),
-        bidAmount: room.highestBid!,
+        trickNumber: match.trickNumber,
+        teamTricks: match.teamTricks,
+        biddingTeam: getTeamForSeat(match.highestBidderSeatIndex!),
+        bidAmount: match.highestBid!,
+        difficulty,
+        playedCards: match.playedCards,
       });
-      this.applyCardPlay(room, seatIndex, card, false);
+      const next = applyPureCardPlay(match, seatIndex, card.id);
+      this.afterCardPlayState(room, next, seatIndex, prevTrick, false);
     }
-  }
-
-  private resolveActingSeat(
-    room: RoomInternal,
-    sessionSeatIndex: number,
-    asSeatIndex?: number,
-  ): number | null {
-    if (room.localHotseat) {
-      if (
-        asSeatIndex !== undefined &&
-        asSeatIndex >= 0 &&
-        asSeatIndex < room.mode &&
-        room.seats[asSeatIndex].kind === 'human'
-      ) {
-        return asSeatIndex;
-      }
-      if (
-        room.currentTurnSeatIndex !== null &&
-        room.seats[room.currentTurnSeatIndex].kind === 'human'
-      ) {
-        return room.currentTurnSeatIndex;
-      }
-      return null;
-    }
-    return sessionSeatIndex;
   }
 
   private clearTimers(room: RoomInternal): void {
@@ -1046,22 +927,6 @@ export class RoomManager {
   }
 
   private broadcastState(room: RoomInternal): void {
-    if (room.localHotseat) {
-      const hostWs = room.seats[0].ws;
-      if (hostWs) {
-        const activeSeat =
-          room.currentTurnSeatIndex !== null &&
-          room.seats[room.currentTurnSeatIndex].kind === 'human'
-            ? room.currentTurnSeatIndex
-            : 0;
-        this.send(hostWs, {
-          type: 'state_update',
-          state: this.buildRoomView(room, activeSeat),
-        });
-      }
-      return;
-    }
-
     for (const seat of room.seats) {
       if (seat.ws) {
         this.send(seat.ws, {
@@ -1073,50 +938,75 @@ export class RoomManager {
   }
 
   private buildRoomView(room: RoomInternal, viewerSeatIndex: number): RoomView {
-    const seats: SeatInfo[] = room.seats.map((seat) => ({
-      seatIndex: seat.seatIndex,
-      team: getTeamForSeat(seat.seatIndex),
-      kind: seat.kind,
-      name: seat.name,
-      connected: seat.kind === 'bot' || room.localHotseat ? true : seat.ws !== null,
-      isHost: seat.isHost,
-      cardCount: seat.hand.length,
-    }));
+    const match = room.match;
+    const seats: SeatInfo[] = room.seats.map((seat) => {
+      const connected = seat.kind === 'bot' ? true : seat.ws !== null;
+      const status: SeatStatus =
+        seat.kind === 'empty'
+          ? 'empty'
+          : seat.kind === 'bot'
+            ? 'bot'
+            : !connected
+              ? 'offline'
+              : seat.isHost
+                ? 'ready'
+                : 'joined';
+      return {
+        seatIndex: seat.seatIndex,
+        team: getTeamForSeat(seat.seatIndex),
+        kind: seat.kind,
+        botDifficulty: seat.botDifficulty,
+        status,
+        name: seat.name,
+        connected,
+        isHost: seat.isHost,
+        cardCount: match ? (match.hands[seat.seatIndex]?.length ?? 0) : 0,
+      };
+    });
 
-    const viewerSeat = room.seats[viewerSeatIndex];
-    const myHand = viewerSeat ? viewerSeat.hand : [];
+    const myHand = match ? (match.hands[viewerSeatIndex] ?? []) : [];
     const canPlay =
-      room.phase === 'playing' && room.currentTurnSeatIndex === viewerSeatIndex;
+      room.phase === 'playing' &&
+      match !== null &&
+      match.currentTurnSeatIndex === viewerSeatIndex;
     const legalCardIds = canPlay
-      ? getLegalMoves(myHand, room.currentTrick).map((c) => c.id)
+      ? getLegalMoves(myHand, match.currentTrick).map((c) => c.id)
       : [];
 
     return {
       roomCode: room.roomCode,
+      roomName: room.roomName,
       mode: room.mode,
-      localHotseat: room.localHotseat,
+      localHotseat: false,
       phase: room.phase,
-      roundNumber: room.roundNumber,
-      dealerSeatIndex: room.dealerSeatIndex,
+      roundNumber: match?.roundNumber ?? 0,
+      dealerSeatIndex: match?.dealerSeatIndex ?? room.mode - 1,
       seats,
       mySeatIndex: viewerSeatIndex,
       myHand,
       legalCardIds,
-      currentTurnSeatIndex: room.currentTurnSeatIndex,
+      currentTurnSeatIndex:
+        room.phase === 'trick_resolution'
+          ? null
+          : (match?.currentTurnSeatIndex ?? null),
       turnDeadline: room.turnDeadline,
-      highestBid: room.highestBid,
-      highestBidderSeatIndex: room.highestBidderSeatIndex,
-      bidHistory: [...room.bidHistory],
-      trumpSuit: room.trumpSuit,
-      trickNumber: room.trickNumber,
+      highestBid: match?.highestBid ?? null,
+      highestBidderSeatIndex: match?.highestBidderSeatIndex ?? null,
+      bidHistory: match ? [...match.bidHistory] : [],
+      trumpSuit: match?.trumpSuit ?? null,
+      trickNumber: match?.trickNumber ?? 0,
       totalTricks: getTotalTricksPerRound(room.mode),
-      currentTrick: [...room.currentTrick],
-      lastTrick: room.lastTrick,
-      teamTricks: [...room.teamTricks] as [number, number],
-      teamScores: [...room.teamScores] as [number, number],
-      roundHistory: [...room.roundHistory],
+      currentTrick: match ? [...match.currentTrick] : [],
+      lastTrick: match?.lastTrick ?? null,
+      teamTricks: match
+        ? ([...match.teamTricks] as [number, number])
+        : [0, 0],
+      teamScores: match
+        ? ([...match.teamScores] as [number, number])
+        : [0, 0],
+      roundHistory: match ? [...match.roundHistory] : [],
       lastRoundSummary: room.lastRoundSummary,
-      matchWinnerTeam: room.matchWinnerTeam,
+      matchWinnerTeam: match?.matchWinnerTeam ?? null,
       statusMessage: room.statusMessage,
     };
   }
@@ -1165,17 +1055,14 @@ export class RoomManager {
   }
 
   private sanitizeName(name: string, fallback: string): string {
-    const trimmed = name.trim().slice(0, 18);
+    const trimmed = name.trim().slice(0, 20);
     return trimmed.length > 0 ? trimmed : fallback;
   }
 
   private generateRoomCode(): string {
     let code = '';
     do {
-      code = Array.from({ length: 6 }, () => {
-        const idx = crypto.randomInt(0, ROOM_CHARS.length);
-        return ROOM_CHARS[idx];
-      }).join('');
+      code = String(crypto.randomInt(1000, 10000));
     } while (this.rooms.has(code));
     return code;
   }

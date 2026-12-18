@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import type { WebSocket } from 'ws';
-import type { ServerMessage } from '@rong/shared';
+import { chooseBotTrump, getLegalMoves, type ServerMessage } from '@rong/shared';
 import { RoomManager } from '../src/roomManager.js';
 
 function createMockWs() {
@@ -20,10 +20,13 @@ function createMockWs() {
       const states = sent.filter((m) => m.type === 'state_update');
       return states.length > 0 ? states[states.length - 1].state : null;
     },
+    errors() {
+      return sent.filter((m) => m.type === 'error').map((m) => m.message);
+    },
   };
 }
 
-describe('RoomManager flow', () => {
+describe('Server RoomManager unit tests', () => {
   beforeEach(() => {
     vi.useFakeTimers();
   });
@@ -32,100 +35,190 @@ describe('RoomManager flow', () => {
     vi.useRealTimers();
   });
 
-  it('creates a 6-player room, lets an online friend join, and starts a match', () => {
+  it('creates a room with 4-digit code, lets a player join, and errors on wrong code', () => {
     const mgr = new RoomManager();
     const host = createMockWs();
     const friend = createMockWs();
+    const lost = createMockWs();
 
     mgr.handleMessage(host.ws, {
       type: 'create_room',
       playerName: 'Arafat',
+      roomName: 'Friends Table',
       mode: 6,
     });
 
     const joined = host.sent.find((m) => m.type === 'room_joined');
     expect(joined?.type).toBe('room_joined');
     const roomCode = joined!.type === 'room_joined' ? joined!.roomCode : '';
+    expect(roomCode).toMatch(/^\d{4}$/);
+
+    mgr.handleMessage(lost.ws, {
+      type: 'join_room',
+      roomCode: '0000',
+      playerName: 'Nobody',
+    });
+    expect(lost.errors().at(-1)).toMatch(/not found/i);
 
     mgr.handleMessage(friend.ws, {
       type: 'join_room',
       roomCode,
       playerName: 'Nadia',
     });
-
-    const hostState = host.lastState()!;
-    expect(hostState.seats).toHaveLength(6);
-    expect(hostState.seats[0].name).toBe('Arafat');
-    expect(hostState.seats[1].name).toBe('Nadia');
-    expect(hostState.seats[2].kind).toBe('bot');
-
-    mgr.handleMessage(host.ws, { type: 'start_match' });
-    const started = host.lastState()!;
-    expect(started.phase).toBe('bidding');
-    expect(started.roundNumber).toBe(1);
-    expect(started.myHand).toHaveLength(9);
+    expect(host.lastState()!.seats[1].name).toBe('Nadia');
   });
 
-  it('re-deals when all players skip bidding', () => {
+  it('allows only the host to add bots or start the match', () => {
     const mgr = new RoomManager();
     const host = createMockWs();
+    const guest = createMockWs();
 
     mgr.handleMessage(host.ws, {
       type: 'create_room',
       playerName: 'Host',
       mode: 4,
     });
-    // Switch all bots to local hotseat? No, let's use localHotseat so all seats are humans controlled by host
-    const host2 = createMockWs();
-    mgr.handleMessage(host2.ws, {
-      type: 'create_room',
-      playerName: 'P1',
-      mode: 4,
-      localHotseat: true,
+    const code = host.lastState()!.roomCode;
+    mgr.handleMessage(guest.ws, {
+      type: 'join_room',
+      roomCode: code,
+      playerName: 'Guest',
     });
-    for (let i = 1; i < 4; i += 1) {
-      mgr.handleMessage(host2.ws, {
-        type: 'set_seat',
-        seatIndex: i,
-        kind: 'human',
-        name: `P${i + 1}`,
-      });
-    }
-    mgr.handleMessage(host2.ws, { type: 'start_match' });
 
-    for (let i = 0; i < 4; i += 1) {
-      const state = host2.lastState()!;
-      mgr.handleMessage(host2.ws, {
-        type: 'place_bid',
-        bid: 'skip',
-        asSeatIndex: state.currentTurnSeatIndex!,
-      });
-    }
+    mgr.handleMessage(guest.ws, {
+      type: 'set_seat',
+      seatIndex: 2,
+      kind: 'bot',
+      botDifficulty: 'high',
+    });
+    expect(guest.errors().at(-1)).toMatch(/only the host/i);
+    expect(host.lastState()!.seats[2].kind).toBe('empty');
 
-    const voidState = host2.lastState()!;
-    expect(voidState.lastRoundSummary?.voidReason).toBe('all_skipped');
-    expect(voidState.teamScores).toEqual([0, 0]);
-
-    vi.advanceTimersByTime(2100);
-    const redealt = host2.lastState()!;
-    expect(redealt.phase).toBe('bidding');
-    expect(redealt.roundNumber).toBe(2);
-    expect(redealt.myHand).toHaveLength(13);
+    mgr.handleMessage(host.ws, { type: 'fill_bots', botDifficulty: 'easy' });
+    mgr.handleMessage(guest.ws, { type: 'start_match' });
+    expect(guest.errors().at(-1)).toMatch(/only the host/i);
+    expect(host.lastState()!.phase).toBe('lobby');
   });
 
-  it('auto-skips bidding on 10s timeout', () => {
+  it('rejects illegal card plays without mutating state and never leaks opponents hands', () => {
+    const mgr = new RoomManager();
+    const p0 = createMockWs();
+    const p1 = createMockWs();
+    const p2 = createMockWs();
+    const p3 = createMockWs();
+
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    const code = p0.lastState()!.roomCode;
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
+    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
+    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(p0.ws, { type: 'start_match' });
+
+    // No hand leaks: every player sees their own 13 cards and disjoint IDs
+    const s0 = p0.lastState()!;
+    const s1 = p1.lastState()!;
+    expect(s0.myHand).toHaveLength(13);
+    expect(s1.myHand).toHaveLength(13);
+    const ids0 = new Set(s0.myHand.map((c) => c.id));
+    for (const card of s1.myHand) {
+      expect(ids0.has(card.id)).toBe(false);
+    }
+
+    // Complete bidding -> trump -> playing
+    mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 5 });
+    mgr.handleMessage(p1.ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(p2.ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(p3.ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(p0.ws, { type: 'select_trump', suit: 'spade' });
+
+    // P1 tries to play out of turn -> rejected
+    const p1Card = p1.lastState()!.myHand[0].id;
+    mgr.handleMessage(p1.ws, { type: 'play_card', cardId: p1Card });
+    expect(p1.errors().at(-1)).toMatch(/not your turn/i);
+    expect(p0.lastState()!.currentTrick).toHaveLength(0);
+
+    // P0 leads a standard card (pick non-joker if possible)
+    const p0Lead = p0.lastState()!.myHand.find((c) => c.kind === 'standard')!;
+    mgr.handleMessage(p0.ws, { type: 'play_card', cardId: p0Lead.id });
+
+    // Find an illegal card for P1 if P1 has a non-legal card
+    const p1State = p1.lastState()!;
+    const p1Legal = new Set(
+      getLegalMoves(p1State.myHand, p1State.currentTrick).map((c) => c.id),
+    );
+    const illegalCard = p1State.myHand.find((c) => !p1Legal.has(c.id));
+    if (illegalCard) {
+      mgr.handleMessage(p1.ws, { type: 'play_card', cardId: illegalCard.id });
+      expect(p1.errors().at(-1)).toMatch(/not a legal play/i);
+      expect(p1.lastState()!.currentTrick).toHaveLength(1);
+    }
+  });
+
+  it('triggers server timeout functions (10s bid pass, 15s trump most-held suit, 10s high-bot play)', () => {
+    const mgr = new RoomManager();
+    const p0 = createMockWs();
+    const p1 = createMockWs();
+    const p2 = createMockWs();
+    const p3 = createMockWs();
+
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    const code = p0.lastState()!.roomCode;
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
+    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
+    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(p0.ws, { type: 'start_match' });
+
+    // P0 bids 5, then P1..P3 time out (10s each -> auto-pass)
+    mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 5 });
+    vi.advanceTimersByTime(10_050);
+    vi.advanceTimersByTime(10_050);
+    vi.advanceTimersByTime(10_050);
+
+    expect(p0.lastState()!.phase).toBe('trump_selection');
+    const expectedSuit = chooseBotTrump(p0.lastState()!.myHand, 'medium', 4);
+
+    // P0 times out on 15s trump selection -> chooses most-held suit
+    vi.advanceTimersByTime(15_050);
+    expect(p0.lastState()!.phase).toBe('playing');
+    expect(p0.lastState()!.trumpSuit).toBe(expectedSuit);
+
+    // P0 times out on 10s card play -> High-bot legal card auto-played
+    vi.advanceTimersByTime(10_050);
+    expect(p0.lastState()!.currentTrick).toHaveLength(1);
+    expect(p0.lastState()!.currentTurnSeatIndex).toBe(1);
+  });
+
+  it('restores current state on reconnect with roomCode and reconnectToken', () => {
     const mgr = new RoomManager();
     const host = createMockWs();
+    const guest = createMockWs();
+    const guestReconnected = createMockWs();
 
-    mgr.handleMessage(host.ws, {
-      type: 'create_room',
-      playerName: 'Solo',
-      mode: 4,
-    });
+    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 4 });
+    const code = host.lastState()!.roomCode;
+    mgr.handleMessage(guest.ws, { type: 'join_room', roomCode: code, playerName: 'Nadia' });
+    const guestJoined = guest.sent.find((m) => m.type === 'room_joined');
+    const token =
+      guestJoined?.type === 'room_joined' ? guestJoined.reconnectToken : '';
+
+    mgr.handleMessage(host.ws, { type: 'fill_bots' });
     mgr.handleMessage(host.ws, { type: 'start_match' });
 
-    expect(host.lastState()!.currentTurnSeatIndex).toBe(0);
-    vi.advanceTimersByTime(10_050);
-    expect(host.lastState()!.bidHistory[0]).toEqual({ seatIndex: 0, bid: 'skip' });
+    // Guest drops
+    mgr.handleDisconnect(guest.ws);
+    expect(host.lastState()!.seats[1].status).toBe('offline');
+
+    // Guest reconnects
+    mgr.handleMessage(guestReconnected.ws, {
+      type: 'reconnect_room',
+      roomCode: code,
+      reconnectToken: token,
+    });
+
+    const restored = guestReconnected.lastState()!;
+    expect(restored.roomCode).toBe(code);
+    expect(restored.mySeatIndex).toBe(1);
+    expect(restored.myHand).toHaveLength(13);
+    expect(restored.seats[1].status).toBe('joined');
   });
 });
