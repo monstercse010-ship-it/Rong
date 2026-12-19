@@ -25,6 +25,11 @@ import {
   unlockJokerAudio,
 } from '../src/audio/jokerSound';
 import { buildDealSequence } from '../src/utils/dealing';
+import {
+  BGM_URL,
+  resetBgMusicForTests,
+  unlockBgMusic,
+} from '../src/audio/bgMusic';
 
 function makeLobbySeats(): SeatInfo[] {
   return [
@@ -1230,5 +1235,97 @@ describe('Card Dealing Animation (Clockwise, Shrinking Deck, Bidding Lock)', () 
     ).toHaveLength(9);
     expect(screen.getByRole('region', { name: 'Bidding controls' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Pass' })).toBeEnabled();
+  });
+});
+
+describe('Looping Background Music & Sound Bar Controls', () => {
+  const originalAudio = window.Audio;
+
+  afterEach(() => {
+    resetBgMusicForTests();
+    resetJokerAudioForTests();
+    window.Audio = originalAudio;
+  });
+
+  it('loops /audio/bgm.mp3 continuously, lets the SoundBar raise/lower volume, and turns music off', () => {
+    resetBgMusicForTests();
+    resetJokerAudioForTests();
+    const createdUrls: string[] = [];
+    const mockEl = {
+      loop: false,
+      preload: 'none',
+      muted: false,
+      volume: 1,
+      paused: true,
+      load: vi.fn(),
+      play: vi.fn().mockImplementation(function (this: { paused: boolean }) {
+        this.paused = false;
+        return Promise.resolve();
+      }),
+      pause: vi.fn().mockImplementation(function (this: { paused: boolean }) {
+        this.paused = true;
+      }),
+    };
+    const mockJokerEl = {
+      preload: 'none',
+      volume: 1,
+      currentTime: 0,
+      load: vi.fn(),
+      play: vi.fn().mockResolvedValue(undefined),
+      pause: vi.fn(),
+    };
+
+    window.Audio = vi.fn().mockImplementation((url: string) => {
+      createdUrls.push(url);
+      return (url === BGM_URL ? mockEl : mockJokerEl) as unknown as HTMLAudioElement;
+    }) as unknown as typeof Audio;
+
+    render(
+      <TableScreen
+        room={makeBaseRoom({ phase: 'playing', roundNumber: 1, currentTurnSeatIndex: 0 })}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    // First tap unlocks & plays looping BGM
+    fireEvent.pointerDown(window);
+    expect(createdUrls).toContain(BGM_URL);
+    expect(mockEl.loop).toBe(true);
+    expect(mockEl.volume).toBeCloseTo(0.5);
+    expect(mockEl.play).toHaveBeenCalledTimes(1);
+
+    const slider = screen.getByTestId('music-volume-slider') as HTMLInputElement;
+    const valueLabel = screen.getByTestId('music-volume-value');
+    expect(valueLabel).toHaveTextContent('50%');
+
+    // Raise volume to 85%
+    fireEvent.change(slider, { target: { value: '85' } });
+    expect(valueLabel).toHaveTextContent('85%');
+    expect(mockEl.volume).toBeCloseTo(0.85);
+    expect(mockEl.muted).toBe(false);
+
+    // Lower volume to 20%
+    fireEvent.change(slider, { target: { value: '20' } });
+    expect(valueLabel).toHaveTextContent('20%');
+    expect(mockEl.volume).toBeCloseTo(0.2);
+
+    // Turn off via SoundBar toggle button
+    fireEvent.click(screen.getByTestId('music-off-btn'));
+    expect(valueLabel).toHaveTextContent('Off');
+    expect(mockEl.muted).toBe(true);
+    expect(mockEl.pause).toHaveBeenCalled();
+
+    // Turn back on restores 20% & resumes looping playback
+    fireEvent.click(screen.getByTestId('music-off-btn'));
+    expect(valueLabel).toHaveTextContent('20%');
+    expect(mockEl.muted).toBe(false);
+    expect(mockEl.volume).toBeCloseTo(0.2);
+    expect(mockEl.play).toHaveBeenCalledTimes(2);
+    unlockBgMusic(50, false);
   });
 });

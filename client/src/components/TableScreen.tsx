@@ -15,11 +15,18 @@ import {
   unlockJokerAudio,
 } from '../audio/jokerSound';
 import {
+  DEFAULT_MUSIC_VOLUME,
+  clampVolume,
+  syncBgMusic,
+  unlockBgMusic,
+} from '../audio/bgMusic';
+import {
   DEFAULT_DEAL_CONFIG,
   buildDealSequence,
   type DealAnimationConfig,
 } from '../utils/dealing';
 import { Card, CardBack, SUIT_META } from './Card';
+import { SoundBar } from './SoundBar';
 
 export type TableSlot =
   | 'bottom-center'
@@ -285,6 +292,10 @@ function getDealArcGeometry(
 interface TableScreenProps {
   room: RoomView;
   dealConfig?: Partial<DealAnimationConfig>;
+  musicVolume?: number;
+  soundMuted?: boolean;
+  onMusicVolumeChange?: (volume: number) => void;
+  onToggleSoundMute?: () => void;
   onPlaceBid: (bid: number | 'skip') => void;
   onSelectTrump: (suit: Suit) => void;
   onPlayCard: (cardId: string) => void;
@@ -296,6 +307,10 @@ interface TableScreenProps {
 export function TableScreen({
   room,
   dealConfig,
+  musicVolume,
+  soundMuted: soundMutedProp,
+  onMusicVolumeChange,
+  onToggleSoundMute,
   onPlaceBid,
   onSelectTrump,
   onPlayCard,
@@ -470,9 +485,45 @@ export function TableScreen({
     validBids[0] ?? null,
   );
   const [menuOpen, setMenuOpen] = useState(false);
-  const [soundMuted, setSoundMuted] = useState(false);
+  const [internalVolume, setInternalVolume] = useState(DEFAULT_MUSIC_VOLUME);
+  const [internalMuted, setInternalMuted] = useState(false);
+  const effectiveVolume = musicVolume ?? internalVolume;
+  const soundMuted = soundMutedProp ?? internalMuted;
   const soundMutedRef = useRef(soundMuted);
   soundMutedRef.current = soundMuted;
+
+  const handleVolumeChange = (nextRaw: number) => {
+    unlockJokerAudio();
+    const nextVol = clampVolume(nextRaw);
+    const nextMuted = nextVol <= 0;
+    if (onMusicVolumeChange) {
+      onMusicVolumeChange(nextVol);
+    } else {
+      setInternalVolume(nextVol === 0 ? internalVolume || DEFAULT_MUSIC_VOLUME : nextVol);
+      setInternalMuted(nextMuted);
+      syncBgMusic(nextVol, nextMuted, true);
+    }
+  };
+
+  const handleToggleMute = () => {
+    unlockJokerAudio();
+    if (onToggleSoundMute) {
+      onToggleSoundMute();
+      return;
+    }
+    setInternalMuted((prev) => {
+      const nextMuted = !prev;
+      const nextVol =
+        !nextMuted && internalVolume <= 0 ? DEFAULT_MUSIC_VOLUME : internalVolume;
+      if (nextMuted) {
+        stopJokerSound();
+      } else {
+        setInternalVolume(nextVol);
+      }
+      syncBgMusic(nextVol, nextMuted, true);
+      return nextMuted;
+    });
+  };
 
   const seenJokerEventRef = useRef<{ roomCode: string; eventId: number }>({
     roomCode: room.roomCode,
@@ -499,11 +550,12 @@ export function TableScreen({
     keys: new Set(trickJokerKeys),
   });
 
-  // Create/resume AudioContext & pre-decode /audio/joker.mp4 on the player's first interaction.
+  // Create/resume AudioContext & unlock looping BGM + /audio/joker.mp4 on first interaction.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleFirstGesture = () => {
       unlockJokerAudio();
+      unlockBgMusic(effectiveVolume, soundMutedRef.current);
       window.removeEventListener('pointerdown', handleFirstGesture);
       window.removeEventListener('touchstart', handleFirstGesture);
       window.removeEventListener('keydown', handleFirstGesture);
@@ -688,16 +740,7 @@ export function TableScreen({
           aria-label={soundMuted ? 'Unmute sound' : 'Mute sound'}
           aria-pressed={soundMuted}
           title={soundMuted ? 'Unmute sound' : 'Mute sound'}
-          onClick={() => {
-            unlockJokerAudio();
-            setSoundMuted((prev) => {
-              const nextMuted = !prev;
-              if (nextMuted) {
-                stopJokerSound();
-              }
-              return nextMuted;
-            });
-          }}
+          onClick={handleToggleMute}
         >
           {soundMuted ? (
             <svg
@@ -734,6 +777,15 @@ export function TableScreen({
           )}
         </button>
       </header>
+
+      <div className="table-soundbar-row">
+        <SoundBar
+          volume={effectiveVolume}
+          muted={soundMuted}
+          onVolumeChange={handleVolumeChange}
+          onToggleMute={handleToggleMute}
+        />
+      </div>
 
       <main className="table-stage-wrap" aria-label="Card table">
         <div className="felt-oval-arena" ref={arenaRef}>
