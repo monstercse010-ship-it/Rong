@@ -446,7 +446,72 @@ export function TableScreen({
 
       <main className="table-stage-wrap" aria-label="Card table">
         <div className="felt-oval-arena">
-          <div className="felt-oval-surface" aria-hidden="true" />
+          <div className="felt-oval-surface" aria-hidden="true">
+            <svg
+              className="felt-neon-rim-svg"
+              viewBox="0 0 360 440"
+              preserveAspectRatio="none"
+            >
+              <defs>
+                <linearGradient id="rong-oval-neon" x1="0%" y1="35%" x2="100%" y2="65%">
+                  <stop offset="0%" stopColor="#38bdf8" />
+                  <stop offset="48%" stopColor="#6366f1" />
+                  <stop offset="100%" stopColor="#e879f9" />
+                </linearGradient>
+                <filter id="rong-neon-glow" x="-15%" y="-15%" width="130%" height="130%">
+                  <feGaussianBlur stdDeviation="4" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+              </defs>
+              {/* Glowing cyan-to-magenta neon ring inside the mahogany rim */}
+              <rect
+                x="6"
+                y="6"
+                width="348"
+                height="428"
+                rx="174"
+                ry="174"
+                fill="none"
+                stroke="url(#rong-oval-neon)"
+                strokeWidth="3.5"
+                filter="url(#rong-neon-glow)"
+                opacity="0.92"
+              />
+            </svg>
+
+            <svg
+              className="felt-mandala-svg"
+              viewBox="-120 -120 240 240"
+            >
+              <g fill="none" stroke="#c026d3" strokeWidth="1.05" opacity="0.22">
+                <circle r="92" />
+                <circle r="72" strokeDasharray="3 4" />
+                <circle r="52" />
+                {Array.from({ length: 12 }, (_, idx) => {
+                  const deg = idx * 30;
+                  return (
+                    <g key={idx} transform={`rotate(${deg})`}>
+                      <path d="M 0 -28 Q 22 -58 0 -92 Q -22 -58 0 -28 Z" />
+                      <path d="M 0 -18 Q 14 -42 0 -68 Q -14 -42 0 -18 Z" stroke="#ec4899" />
+                    </g>
+                  );
+                })}
+              </g>
+            </svg>
+
+            {/* Decorative brass/gold rim clasps matching reference */}
+            <span className="rim-clasp rim-clasp-n" />
+            <span className="rim-clasp rim-clasp-ne" />
+            <span className="rim-clasp rim-clasp-e" />
+            <span className="rim-clasp rim-clasp-se" />
+            <span className="rim-clasp rim-clasp-s" />
+            <span className="rim-clasp rim-clasp-sw" />
+            <span className="rim-clasp rim-clasp-w" />
+            <span className="rim-clasp rim-clasp-nw" />
+          </div>
 
           {/* Six (or four) seats clockwise around the oval */}
           {seatOffsets.map((offset) => {
@@ -539,17 +604,20 @@ export function TableScreen({
               const winning = currentWinningSeat === play.seatIndex;
               const ownerLabel = isMe ? 'You' : (seat?.name ?? `Seat ${play.seatIndex + 1}`);
 
+              const isJoker = play.card.kind === 'joker';
+
               return (
                 <div
                   key={`${play.seatIndex}-${play.card.id}`}
                   data-testid={`played-card-seat-${play.seatIndex + 1}`}
                   data-slot={slot}
-                  className={`played-trick-card played-slot-${slot} ${isLastPlayed ? 'is-last-played' : ''} ${winning ? 'is-winning-card' : ''}`}
+                  className={`played-trick-card played-slot-${slot} ${isLastPlayed ? 'is-last-played' : ''} ${winning ? 'is-winning-card' : ''} ${isJoker ? 'is-joker-card' : ''}`}
                 >
                   <div className="played-card-frame">
                     <Card
                       face={play.card}
                       size={isMobile ? 34 : 48}
+                      className={isJoker ? 'is-joker-card' : undefined}
                       isTrump={
                         play.card.kind === 'standard' &&
                         play.card.suit === room.trumpSuit
@@ -711,6 +779,7 @@ export function TableScreen({
                 interactive
                 playable={isLegal}
                 disabled={isDisabled}
+                className={card.kind === 'joker' ? 'is-joker-card' : undefined}
                 isTrump={
                   card.kind === 'standard' && card.suit === room.trumpSuit
                 }

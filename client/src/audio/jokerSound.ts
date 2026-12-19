@@ -1,12 +1,15 @@
+export const JOKER_SOUND_URL = '/audio/joker.mp4';
 export const JOKER_SOUND_DURATION_SEC = 4.0;
 export const JOKER_SOUND_DURATION_MS = 4000;
 
 type AudioCtxCtor = typeof AudioContext;
 
 let sharedCtx: AudioContext | null = null;
+let sharedAudioEl: HTMLAudioElement | null = null;
 let activeMasterGain: GainNode | null = null;
 let activeOscillators: OscillatorNode[] = [];
 let activeStopTimer: ReturnType<typeof setTimeout> | null = null;
+let playbackToken = 0;
 
 function getAudioContextConstructor(): AudioCtxCtor | null {
   if (typeof window === 'undefined') {
@@ -35,11 +38,37 @@ function getOrCreateAudioContext(): AudioContext | null {
   }
 }
 
+function getOrCreateAudioElement(): HTMLAudioElement | null {
+  if (typeof window === 'undefined' || typeof window.Audio !== 'function') {
+    return null;
+  }
+  if (!sharedAudioEl) {
+    try {
+      const audio = new window.Audio(JOKER_SOUND_URL);
+      audio.preload = 'auto';
+      audio.volume = 0.9;
+      sharedAudioEl = audio;
+    } catch {
+      return null;
+    }
+  }
+  return sharedAudioEl;
+}
+
 /**
- * Create or resume the Web Audio context on the user's first tap/interaction.
- * Safe no-op in headless/test environments or if audio is blocked.
+ * Unlock audio playback on the user's first tap/interaction.
+ * Preloads the Joker sound effect (/audio/joker.mp4) and resumes the fallback AudioContext.
  */
 export function unlockJokerAudio(): void {
+  const audio = getOrCreateAudioElement();
+  if (audio) {
+    try {
+      audio.load?.();
+    } catch {
+      // Ignore environments without HTMLAudioElement.load.
+    }
+  }
+
   const ctx = getOrCreateAudioContext();
   if (!ctx) return;
   if (ctx.state === 'suspended') {
@@ -54,13 +83,24 @@ export function unlockJokerAudio(): void {
 }
 
 /**
- * Stop any currently playing Joker jingle immediately.
+ * Stop any currently playing Joker sound effect or fallback jingle immediately.
  */
 export function stopJokerSound(): void {
+  playbackToken += 1;
   if (activeStopTimer !== null) {
     clearTimeout(activeStopTimer);
     activeStopTimer = null;
   }
+
+  if (sharedAudioEl) {
+    try {
+      sharedAudioEl.pause?.();
+      sharedAudioEl.currentTime = 0;
+    } catch {
+      // Ignore pause/seek errors in headless/test environments.
+    }
+  }
+
   for (const osc of activeOscillators) {
     try {
       osc.stop();
@@ -85,13 +125,10 @@ export function stopJokerSound(): void {
   }
 }
 
-/** Play a playful 4.0-second synthesized jingle; restarts from t=0 if already playing. */
-export function playJokerSound(muted = false): void {
-  stopJokerSound();
-  if (muted) {
+function playSynthesizedJokerFallback(token: number): void {
+  if (token !== playbackToken) {
     return;
   }
-
   const ctx = getOrCreateAudioContext();
   if (!ctx) {
     return;
@@ -116,7 +153,6 @@ export function playJokerSound(muted = false): void {
     masterGain.connect(ctx.destination);
     activeMasterGain = masterGain;
 
-    // Playful circus/jester arpeggio across 4.0 seconds (C5 -> E5 -> G5 -> A5 -> G5 -> C6 flourish).
     const notes: Array<[freq: number, offsetSec: number, durSec: number, type: OscillatorType]> = [
       [523.25, 0.0, 0.24, 'triangle'],
       [659.25, 0.22, 0.24, 'triangle'],
@@ -156,17 +192,54 @@ export function playJokerSound(muted = false): void {
 
     activeOscillators = scheduled;
     activeStopTimer = setTimeout(() => {
-      if (activeMasterGain === masterGain) {
+      if (token === playbackToken) {
         stopJokerSound();
       }
     }, JOKER_SOUND_DURATION_MS);
   } catch {
-    // Skip silently if browser audio playback throws or is blocked.
     stopJokerSound();
   }
+}
+
+/**
+ * Play the 4.0-second Joker sound effect (/audio/joker.mp4), restarting from t=0 on overlap.
+ * Falls back cleanly to Web Audio synthesis if media playback is unsupported or blocked.
+ */
+export function playJokerSound(muted = false): void {
+  stopJokerSound();
+  if (muted) {
+    return;
+  }
+
+  const currentToken = playbackToken;
+  const audio = getOrCreateAudioElement();
+  if (audio) {
+    try {
+      audio.currentTime = 0;
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.then === 'function') {
+        activeStopTimer = setTimeout(() => {
+          if (currentToken === playbackToken) {
+            stopJokerSound();
+          }
+        }, JOKER_SOUND_DURATION_MS);
+        void playPromise.catch(() => {
+          if (currentToken === playbackToken) {
+            playSynthesizedJokerFallback(currentToken);
+          }
+        });
+        return;
+      }
+    } catch {
+      // JSDOM or blocked media element falls through to Web Audio fallback.
+    }
+  }
+
+  playSynthesizedJokerFallback(currentToken);
 }
 
 export function resetJokerAudioForTests(): void {
   stopJokerSound();
   sharedCtx = null;
+  sharedAudioEl = null;
 }

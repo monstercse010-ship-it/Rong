@@ -17,6 +17,7 @@ import { RoundResultDialog } from '../src/components/Modals';
 import { buildWebSocketUrl, getBackoffDelayMs } from '../src/hooks/useGameSocket';
 import {
   JOKER_SOUND_DURATION_SEC,
+  JOKER_SOUND_URL,
   playJokerSound,
   resetJokerAudioForTests,
   stopJokerSound,
@@ -860,9 +861,11 @@ describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () =>
 
 describe('Joker Web Audio sound (4s) and TableScreen playback rules', () => {
   const originalAudioCtx = (window as unknown as { AudioContext?: unknown }).AudioContext;
+  const originalWindowAudio = window.Audio;
 
   afterEach(() => {
     resetJokerAudioForTests();
+    window.Audio = originalWindowAudio;
     if (originalAudioCtx === undefined) {
       delete (window as unknown as { AudioContext?: unknown }).AudioContext;
     } else {
@@ -1042,5 +1045,73 @@ describe('Joker Web Audio sound (4s) and TableScreen playback rules', () => {
       />,
     );
     expect(mock.started.length).toBe(afterEvent2Count);
+  });
+
+  it('plays /audio/joker.mp4 when HTMLAudioElement succeeds, restarts on second trigger, and applies is-joker-card animation classes', () => {
+    const playSpy = vi.fn().mockResolvedValue(undefined);
+    const pauseSpy = vi.fn();
+    const loadSpy = vi.fn();
+    let constructedUrl = '';
+
+    window.Audio = vi.fn().mockImplementation((url: string) => {
+      constructedUrl = url;
+      return {
+        preload: 'none',
+        volume: 1,
+        currentTime: 0,
+        play: playSpy,
+        pause: pauseSpy,
+        load: loadSpy,
+      } as unknown as HTMLAudioElement;
+    }) as unknown as typeof Audio;
+
+    unlockJokerAudio();
+    expect(constructedUrl).toBe(JOKER_SOUND_URL);
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+
+    playJokerSound(false);
+    expect(playSpy).toHaveBeenCalledTimes(1);
+
+    // Calling again pauses/resets previous play and starts from t=0
+    playJokerSound(false);
+    expect(pauseSpy).toHaveBeenCalled();
+    expect(playSpy).toHaveBeenCalledTimes(2);
+
+    // Muted call stops without invoking play
+    playJokerSound(true);
+    expect(playSpy).toHaveBeenCalledTimes(2);
+
+    // Verify is-joker-card animation class is applied on both hand Joker and played Joker
+    const room = makeBaseRoom({
+      phase: 'playing',
+      roundNumber: 1,
+      currentTurnSeatIndex: 0,
+      trumpSuit: 'spade',
+      currentTrick: [
+        { seatIndex: 1, card: { id: 'joker-2', kind: 'joker', label: 'Joker 2' } },
+      ],
+      myHand: [
+        { id: 'heart-9', kind: 'standard', suit: 'heart', rank: '9' },
+        { id: 'joker-1', kind: 'joker', label: 'Joker 1' },
+      ],
+    });
+
+    render(
+      <TableScreen
+        room={room}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    const handRegion = screen.getByRole('region', { name: 'Your hand' });
+    expect(within(handRegion).getByRole('button', { name: /Joker 1/i })).toHaveClass(
+      'is-joker-card',
+    );
+    expect(screen.getByTestId('played-card-seat-2')).toHaveClass('is-joker-card');
   });
 });

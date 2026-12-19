@@ -1,15 +1,15 @@
 :root {
   color-scheme: dark;
-  --bg-deep: #061812;
-  --bg-felt: #0d4432;
-  --bg-felt-center: #155c44;
-  --bg-panel: rgba(9, 28, 21, 0.9);
-  --bg-panel-solid: #0c241b;
-  --border-gold: rgba(226, 184, 92, 0.42);
-  --border-subtle: rgba(255, 255, 255, 0.13);
+  --bg-deep: #0e081f;
+  --bg-felt: #14103a;
+  --bg-felt-center: #1f1b57;
+  --bg-panel: rgba(24, 18, 54, 0.86);
+  --bg-panel-solid: #161033;
+  --border-gold: rgba(240, 194, 92, 0.48);
+  --border-subtle: rgba(167, 139, 250, 0.24);
   --text-primary: #f6f7f4;
-  --text-muted: #b4c8bf;
-  --accent-gold: #f0c25c;
+  --text-muted: #c4b5fd;
+  --accent-gold: #f5b942;
   --accent-emerald: #34d399;
   --team-a: #38bdf8;
   --team-b: #fb923c;
@@ -33,7 +33,7 @@ body {
   margin: 0;
   padding: 0;
   min-block-size: 100dvh;
-  background: radial-gradient(circle at 50% 30%, #103b2c 0%, var(--bg-deep) 80%);
+  background: radial-gradient(circle at 50% 24%, #26184c 0%, #150e31 54%, var(--bg-deep) 100%);
   color: var(--text-primary);
   font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   line-height: 1.4;
@@ -870,17 +870,18 @@ dialog::backdrop {
   min-inline-size: 40px;
   min-block-size: 40px;
   border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  background: rgba(8, 25, 19, 0.85);
+  border: 1px solid rgba(217, 70, 239, 0.38);
+  background: rgba(24, 15, 48, 0.86);
   color: var(--text-primary);
   display: inline-grid;
   place-items: center;
   padding: 0;
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .icon-round-btn:hover {
-  background: rgba(255, 255, 255, 0.16);
-  border-color: var(--border-gold);
+  background: rgba(56, 32, 98, 0.9);
+  border-color: var(--accent-gold);
 }
 
 .topbar-menu-dropdown {
@@ -892,8 +893,8 @@ dialog::backdrop {
   flex-direction: column;
   align-items: stretch;
   gap: 0.3rem;
-  background: rgba(8, 25, 19, 0.98);
-  border: 1px solid var(--border-gold);
+  background: rgba(20, 14, 44, 0.98);
+  border: 1px solid rgba(217, 70, 239, 0.45);
   border-radius: var(--radius-md);
   padding: 0.45rem;
   min-inline-size: 150px;
@@ -910,11 +911,11 @@ dialog::backdrop {
   align-items: center;
   justify-content: center;
   gap: 0.55rem;
-  padding: 0.42rem 0.9rem;
+  padding: 0.42rem 0.95rem;
   border-radius: 999px;
-  background: rgba(6, 22, 16, 0.92);
-  border: 1px solid rgba(226, 184, 92, 0.38);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.38);
+  background: rgba(24, 15, 48, 0.9);
+  border: 1px solid rgba(217, 70, 239, 0.36);
+  box-shadow: 0 0 16px rgba(168, 85, 247, 0.22), 0 6px 18px rgba(0, 0, 0, 0.42);
   font-size: 0.88rem;
   font-weight: 700;
   white-space: nowrap;
@@ -977,14 +978,56 @@ dialog::backdrop {
   position: absolute;
   inset: 28px 24px 24px;
   border-radius: 999px;
-  background: radial-gradient(ellipse at 50% 45%, #16724c 0%, #0d4b32 62%, #07291c 100%);
-  border: 10px solid #5c3317;
+  background: radial-gradient(ellipse at 50% 48%, #211c59 0%, #14103a 58%, #0a0822 100%);
+  border: 9px solid #4e1522;
   box-shadow:
-    inset 0 0 0 2px #8c562c,
-    inset 0 0 54px rgba(0, 0, 0, 0.56),
-    0 0 0 2px #361b0a,
-    0 18px 40px rgba(0, 0, 0, 0.55);
+    inset 0 0 0 1.5px rgba(245, 185, 66, 0.35),
+    inset 0 0 54px rgba(0, 0, 0, 0.6),
+    0 0 0 2px #260911,
+    0 0 36px rgba(139, 92, 246, 0.28),
+    0 18px 40px rgba(0, 0, 0, 0.65);
 }
+
+.felt-neon-rim-svg {
+  position: absolute;
+  inset: 3px;
+  inline-size: calc(100% - 6px);
+  block-size: calc(100% - 6px);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.felt-mandala-svg {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 50%;
+  transform: translate(-50%, -50%);
+  inline-size: min(74%, 250px);
+  block-size: min(74%, 250px);
+  pointer-events: none;
+  z-index: 1;
+}
+
+.rim-clasp {
+  position: absolute;
+  inline-size: 10px;
+  block-size: 6px;
+  border-radius: 2px;
+  background: linear-gradient(180deg, #fde68a 0%, #b45309 100%);
+  border: 1px solid #451a03;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.65);
+  z-index: 2;
+  pointer-events: none;
+}
+
+.rim-clasp-n { inset-block-start: -8px; inset-inline-start: 50%; transform: translateX(-50%); }
+.rim-clasp-s { inset-block-end: -8px; inset-inline-start: 50%; transform: translateX(-50%); }
+.rim-clasp-w { inset-inline-start: -9px; inset-block-start: 50%; transform: translateY(-50%) rotate(90deg); }
+.rim-clasp-e { inset-inline-end: -9px; inset-block-start: 50%; transform: translateY(-50%) rotate(90deg); }
+.rim-clasp-nw { inset-block-start: 16%; inset-inline-start: 11%; transform: rotate(-42deg); }
+.rim-clasp-ne { inset-block-start: 16%; inset-inline-end: 11%; transform: rotate(42deg); }
+.rim-clasp-sw { inset-block-end: 16%; inset-inline-start: 11%; transform: rotate(42deg); }
+.rim-clasp-se { inset-block-end: 16%; inset-inline-end: 11%; transform: rotate(-42deg); }
 
 /* Six Seats Around the Oval */
 .table-seat {
@@ -1065,22 +1108,26 @@ dialog::backdrop {
 }
 
 .table-seat-avatar.team-0 {
-  background: radial-gradient(circle at 30% 30%, #166534 0%, #052e16 100%);
+  background: radial-gradient(circle at 32% 30%, #742041 0%, #3b0e23 100%);
   border: 2.5px solid var(--table-team-a);
-  color: #dcfce7;
+  color: #fce7f3;
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.34), 0 4px 12px rgba(0, 0, 0, 0.58);
 }
 
 .table-seat-avatar.team-1 {
-  background: radial-gradient(circle at 30% 30%, #9a3412 0%, #431407 100%);
+  background: radial-gradient(circle at 32% 30%, #742041 0%, #3b0e23 100%);
   border: 2.5px solid var(--table-team-b);
   color: #ffedd5;
+  box-shadow: 0 0 12px rgba(217, 70, 239, 0.34), 0 4px 12px rgba(0, 0, 0, 0.58);
 }
 
 .table-seat-avatar.is-active {
-  border-color: var(--accent-gold);
+  background: radial-gradient(circle at 35% 30%, #fde68a 0%, #e5a324 68%, #9a5b0c 100%);
+  border-color: #fde68a;
+  color: #1c1008;
   box-shadow:
-    0 0 0 3px rgba(240, 194, 92, 0.55),
-    0 0 18px rgba(240, 194, 92, 0.9);
+    0 0 0 3px rgba(251, 191, 36, 0.52),
+    0 0 24px rgba(245, 158, 11, 0.92);
 }
 
 .turn-ring {
@@ -1110,8 +1157,8 @@ dialog::backdrop {
   font-size: 0.74rem;
   font-weight: 700;
   color: #f8fafc;
-  background: rgba(5, 19, 14, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(16, 11, 36, 0.9);
+  border: 1px solid rgba(167, 139, 250, 0.28);
   border-radius: 999px;
   padding: 0.06rem 0.42rem;
   max-inline-size: 76px;
@@ -1156,11 +1203,14 @@ dialog::backdrop {
   inline-size: 84px;
   block-size: 84px;
   border-radius: 50%;
-  background: radial-gradient(circle at 50% 35%, rgba(16, 36, 28, 0.96) 0%, rgba(5, 15, 11, 0.97) 100%);
-  border: 2px solid rgba(226, 184, 92, 0.45);
+  background:
+    radial-gradient(circle at 50% 35%, rgba(22, 18, 52, 0.96) 0%, rgba(10, 8, 28, 0.98) 100%) padding-box,
+    linear-gradient(135deg, #38bdf8 0%, #6366f1 50%, #e879f9 100%) border-box;
+  border: 2.5px solid transparent;
   box-shadow:
-    inset 0 2px 10px rgba(0, 0, 0, 0.65),
-    0 8px 22px rgba(0, 0, 0, 0.5);
+    inset 0 2px 10px rgba(0, 0, 0, 0.72),
+    0 0 20px rgba(139, 92, 246, 0.42),
+    0 8px 22px rgba(0, 0, 0, 0.55);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1276,12 +1326,71 @@ dialog::backdrop {
   animation: latestPlayGold 1.2s ease-out forwards;
 }
 
+/* Joker card celebratory entrance + shimmering jester aura (hand & trick) */
+@keyframes jokerHandGlow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 8px rgba(244, 63, 94, 0.45),
+      0 0 14px rgba(168, 85, 247, 0.35);
+    filter: drop-shadow(0 0 4px rgba(251, 191, 36, 0.35));
+  }
+  50% {
+    box-shadow:
+      0 0 12px rgba(251, 191, 36, 0.72),
+      0 0 20px rgba(56, 189, 248, 0.45);
+    filter: drop-shadow(0 0 7px rgba(244, 63, 94, 0.55));
+  }
+}
+
+@keyframes jokerTrickEnter {
+  0% {
+    transform: scale(0.55) rotate(-14deg) translateY(18px);
+    box-shadow:
+      0 0 0 3px #f43f5e,
+      0 0 26px rgba(251, 191, 36, 0.95);
+  }
+  30% {
+    transform: scale(1.2) rotate(6deg) translateY(-6px);
+    box-shadow:
+      0 0 0 4px #fbbf24,
+      0 0 34px rgba(232, 121, 249, 0.95);
+  }
+  58% {
+    transform: scale(1.06) rotate(-4deg) translateY(-2px);
+    box-shadow:
+      0 0 0 3px #38bdf8,
+      0 0 26px rgba(244, 63, 94, 0.85);
+  }
+  80% {
+    transform: scale(1.08) rotate(2deg);
+    box-shadow:
+      0 0 0 3px #fbbf24,
+      0 0 22px rgba(251, 191, 36, 0.75);
+  }
+  100% {
+    transform: scale(1) rotate(0deg);
+    box-shadow:
+      0 0 0 2px rgba(251, 191, 36, 0.7),
+      0 0 16px rgba(232, 121, 249, 0.55);
+  }
+}
+
+.hand-cards-fan .rong-card-shell.is-joker-card {
+  border-radius: 7px;
+  animation: jokerHandGlow 2.4s ease-in-out infinite;
+}
+
+.played-trick-card.is-joker-card .played-card-frame {
+  animation: jokerTrickEnter 1.6s cubic-bezier(0.22, 1, 0.36, 1) forwards, jokerHandGlow 2s ease-in-out 1.6s infinite;
+}
+
 .played-card-nametag {
   font-size: 0.66rem;
   font-weight: 700;
   color: #f8fafc;
-  background: rgba(5, 19, 14, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(16, 11, 36, 0.92);
+  border: 1px solid rgba(167, 139, 250, 0.28);
   border-radius: 999px;
   padding: 0.06rem 0.38rem;
   max-inline-size: 72px;
@@ -1307,12 +1416,36 @@ dialog::backdrop {
   margin: 0;
   font-size: 0.86rem;
   font-weight: 600;
-  color: #e2e8f0;
-  background: rgba(6, 22, 16, 0.78);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: #f1f5f9;
+  background: rgba(34, 24, 68, 0.78);
+  border: 1px solid rgba(167, 139, 250, 0.36);
   border-radius: 999px;
-  padding: 0.24rem 0.9rem;
+  padding: 0.26rem 0.95rem;
   text-align: center;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+/* Cosmic Glass Bottom Hand & Bidding Dock */
+.table-page .hand-dock {
+  background: rgba(22, 16, 50, 0.76);
+  border: 1px solid rgba(167, 139, 250, 0.28);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.table-page .bid-num-btn:not(.btn-primary),
+.table-page .bid-confirm-row .btn:not(.btn-primary) {
+  background: linear-gradient(180deg, rgba(44, 52, 98, 0.78) 0%, rgba(24, 28, 66, 0.88) 100%);
+  border: 1px solid rgba(96, 165, 250, 0.45);
+  color: #e2e8f0;
+  box-shadow: 0 0 10px rgba(59, 130, 246, 0.16);
+}
+
+.table-page .bid-num-btn.btn-primary,
+.table-page .bid-confirm-row .btn-primary {
+  background: linear-gradient(180deg, #fcd34d 0%, #d97706 100%);
+  border: 1px solid #fef3c7;
+  color: #1c1008;
+  box-shadow: 0 0 18px rgba(245, 158, 11, 0.55);
 }
 
 /* Bidding & Trump Action Controls */
@@ -1603,7 +1736,9 @@ dialog::backdrop {
   .turn-ring-progress,
   .timer-ring-progress,
   .hand-deal-anim,
-  .played-trick-card.is-last-played .played-card-frame {
+  .played-trick-card.is-last-played .played-card-frame,
+  .hand-cards-fan .rong-card-shell.is-joker-card,
+  .played-trick-card.is-joker-card .played-card-frame {
     transition: none;
     animation: none;
   }
