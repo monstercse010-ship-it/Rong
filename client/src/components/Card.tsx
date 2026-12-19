@@ -170,22 +170,28 @@ function OrnateAceCenter({ suit, color }: { suit: Suit; color: string }) {
         color={color}
         x={50}
         y={70}
-        scale={2.45}
+        scale={2.75}
         testId="ace-center"
       />
-      {/* Decorative inner filigree lines inside the large Ace suit */}
+      {/* Ornate white inner border + baroque symmetrical vine filigree inside Ace suit */}
       <g
         fill="none"
         stroke="#ffffff"
         strokeWidth="0.95"
         strokeLinecap="round"
-        opacity="0.92"
+        strokeLinejoin="round"
+        opacity="0.94"
         pointerEvents="none"
       >
-        <path d="M50 58 L54 67 L50 76 L46 67 Z" />
-        <path d="M50 61 Q43 60 41 66 Q43 72 48 70" />
-        <path d="M50 61 Q57 60 59 66 Q57 72 52 70" />
-        <circle cx="50" cy="67" r="1.4" fill="#ffffff" stroke="none" />
+        <path d="M50 51 C44 58 34 64 34 72 C34 77 38 80 43 80 C46 80 48.5 78.5 50 76.5 C51.5 78.5 54 80 57 80 C62 80 66 77 66 72 C66 64 56 58 50 51 Z" strokeWidth="0.7" opacity="0.85" />
+        <path d="M50 55 C48 61 52 63 50 69 C48 73 52 75 50 79" />
+        <path d="M50 62 C44 59 39 63 40 68 C41 72 45 72 47 68 C48 66 45.5 64.5 44 66" />
+        <path d="M50 62 C56 59 61 63 60 68 C59 72 55 72 53 68 C52 66 54.5 64.5 56 66" />
+        <path d="M48 72 C43 73 39 76 41 78 C43 79 46 77 47 75" />
+        <path d="M52 72 C57 73 61 76 59 78 C57 79 54 77 53 75" />
+        <circle cx="50" cy="64" r="1.4" fill="#ffffff" stroke="none" />
+        <circle cx="44" cy="70" r="1.1" fill="#ffffff" stroke="none" />
+        <circle cx="56" cy="70" r="1.1" fill="#ffffff" stroke="none" />
       </g>
     </g>
   );
@@ -200,145 +206,194 @@ function CourtIllustration({
   suit: Suit;
   color: string;
 }) {
-  const gold = '#d49b2a';
-  const royalRed = '#c81e2b';
+  const rawId = useId();
+  const clipId = `court-half-${rawId.replace(/:/g, '')}`;
+  const gold = '#e0a92b';
+  const crimson = '#b91c1c';
   const royalBlue = '#1d4ed8';
+  const cream = '#fef9ef';
+  const skin = '#f7e4cf';
   const darkInk = '#141821';
-  const primaryRobe =
-    suit === 'heart' || suit === 'diamond' ? royalRed : royalBlue;
-  const trimRobe =
-    suit === 'heart' || suit === 'diamond' ? royalBlue : royalRed;
+  const primaryRobe = suit === 'heart' || suit === 'diamond' ? crimson : royalBlue;
+  const accentRobe = suit === 'heart' || suit === 'diamond' ? royalBlue : crimson;
+
+  const renderHalfFigure = () => {
+    if (rank === 'K') {
+      return (
+        <g>
+          {/* Inner corner suit pip */}
+          <SuitPath suit={suit} color={color} x={27} y={24} scale={0.62} />
+          {/* Battleaxe behind shoulder */}
+          <line x1="74" y1="22" x2="74" y2="70" stroke={darkInk} strokeWidth="1.6" />
+          <path d="M74 26 Q81 24 81 36 Q77 35 74 37 Z" fill={gold} stroke={darkInk} strokeWidth="0.9" />
+          {/* Trefoil Royal Crown */}
+          <path
+            d="M36 27 L38 17 L44 22 L50 15 L56 22 L62 17 L64 27 Z"
+            fill={gold}
+            stroke={darkInk}
+            strokeWidth="0.95"
+          />
+          <circle cx="38" cy="17" r="1.3" fill={crimson} stroke={darkInk} strokeWidth="0.6" />
+          <circle cx="50" cy="15" r="1.5" fill={crimson} stroke={darkInk} strokeWidth="0.6" />
+          <circle cx="62" cy="17" r="1.3" fill={crimson} stroke={darkInk} strokeWidth="0.6" />
+          <rect x="36" y="25.5" width="28" height="3.2" fill={crimson} stroke={darkInk} strokeWidth="0.8" />
+          {/* Flowing Hair & Beard */}
+          <path
+            d="M37 29 Q32 37 36 45 L41 44 L41 31 Z M63 29 Q68 37 64 45 L59 44 L59 31 Z"
+            fill="#d4a74a"
+            stroke={darkInk}
+            strokeWidth="0.8"
+          />
+          <path
+            d="M41 30 Q41 44 50 46 Q59 44 59 30 Q50 28 41 30 Z"
+            fill={skin}
+            stroke={darkInk}
+            strokeWidth="0.9"
+          />
+          {/* Face features + beard */}
+          <path d="M44 34.5 Q46 33.5 48 34.5 M52 34.5 Q54 33.5 56 34.5" fill="none" stroke={darkInk} strokeWidth="0.7" />
+          <circle cx="46" cy="36" r="0.95" fill={darkInk} />
+          <circle cx="54" cy="36" r="0.95" fill={darkInk} />
+          <path d="M50 36 L49.5 39.5 L51 39.5" fill="none" stroke={darkInk} strokeWidth="0.7" />
+          <path
+            d="M42 40 Q46 43 50 41 Q54 43 58 40 Q57 46 50 47.5 Q43 46 42 40 Z"
+            fill="#cbd5e1"
+            stroke={darkInk}
+            strokeWidth="0.8"
+          />
+          {/* Quartered Ornate Robes */}
+          <path d="M23 70 L28 47 L72 47 L77 70 Z" fill={primaryRobe} stroke={darkInk} strokeWidth="1" />
+          <path d="M37 47 L50 70 L63 47 Z" fill={crimson} stroke={darkInk} strokeWidth="0.9" />
+          {/* Blue side lapels with gold & checkered trim */}
+          <path d="M26 70 L31 47 L38 47 L35 70 Z" fill={accentRobe} stroke={darkInk} strokeWidth="0.8" />
+          <path d="M74 70 L69 47 L62 47 L65 70 Z" fill={accentRobe} stroke={darkInk} strokeWidth="0.8" />
+          <path d="M36 47 L50 54 L64 47 L60 44 L40 44 Z" fill={gold} stroke={darkInk} strokeWidth="0.8" />
+          {/* Ornate tunic crest & raised hand */}
+          <polygon points="50,55 55,62 50,69 45,62" fill={gold} stroke={darkInk} strokeWidth="0.8" />
+          <circle cx="50" cy="62" r="1.5" fill={darkInk} />
+          <path d="M24 52 L28 46 L31 48 L29 54 Z" fill={skin} stroke={darkInk} strokeWidth="0.8" />
+          <line x1="23" y1="69.5" x2="77" y2="69.5" stroke={gold} strokeWidth="1.6" />
+        </g>
+      );
+    }
+
+    if (rank === 'Q') {
+      return (
+        <g>
+          <SuitPath suit={suit} color={color} x={27} y={24} scale={0.62} />
+          {/* Stemmed Rose on right */}
+          <path d="M73 69 Q74 52 72 42" fill="none" stroke="#15803d" strokeWidth="1.5" />
+          <path d="M73 57 Q77 54 78 57 Q75 59 73 57 Z" fill="#15803d" />
+          <circle cx="72" cy="40" r="3.6" fill={crimson} stroke={darkInk} strokeWidth="0.8" />
+          <path d="M70 40 Q72 38 74 40 Q72 42 70 40 Z" fill="#fca5a5" />
+          {/* Veil & Coronet */}
+          <path
+            d="M36 27 Q31 40 35 48 L65 48 Q69 40 64 27 Z"
+            fill={darkInk}
+            stroke={darkInk}
+            strokeWidth="0.8"
+          />
+          <path
+            d="M38 26 L41 17 L46 21 L50 15 L54 21 L59 17 L62 26 Z"
+            fill={gold}
+            stroke={darkInk}
+            strokeWidth="0.9"
+          />
+          <circle cx="50" cy="15.5" r="1.4" fill={crimson} />
+          {/* Face */}
+          <path
+            d="M41.5 28 Q41.5 42 50 44 Q58.5 42 58.5 28 Q50 26 41.5 28 Z"
+            fill={skin}
+            stroke={darkInk}
+            strokeWidth="0.9"
+          />
+          <circle cx="46.5" cy="34.5" r="0.95" fill={darkInk} />
+          <circle cx="53.5" cy="34.5" r="0.95" fill={darkInk} />
+          <path d="M48 39 Q50 40.5 52 39" fill="none" stroke={crimson} strokeWidth="1" />
+          {/* Royal Gown & Checkered Collar */}
+          <path d="M24 70 L30 47 L70 47 L76 70 Z" fill={darkInk} stroke={darkInk} strokeWidth="1" />
+          <path d="M35 70 L39 47 L61 47 L65 70 Z" fill={primaryRobe} stroke={darkInk} strokeWidth="0.85" />
+          <path d="M43 47 L50 69 L57 47 Z" fill={accentRobe} stroke={darkInk} strokeWidth="0.8" />
+          <path d="M36 47 Q50 55 64 47 L60 44 L40 44 Z" fill={gold} stroke={darkInk} strokeWidth="0.85" />
+          <circle cx="44" cy="48.5" r="1.1" fill={darkInk} />
+          <circle cx="50" cy="50" r="1.1" fill={darkInk} />
+          <circle cx="56" cy="48.5" r="1.1" fill={darkInk} />
+          <line x1="23" y1="69.5" x2="77" y2="69.5" stroke={gold} strokeWidth="1.6" />
+        </g>
+      );
+    }
+
+    // Jack (J)
+    return (
+      <g>
+        <SuitPath suit={suit} color={color} x={27} y={24} scale={0.62} />
+        {/* Tall Staff / Halberd on right */}
+        <line x1="74" y1="22" x2="74" y2="70" stroke={gold} strokeWidth="2.1" />
+        <polygon points="74,17 77,23 74,26 71,23" fill={crimson} stroke={darkInk} strokeWidth="0.8" />
+        {/* Tudor Cap */}
+        <path
+          d="M36 25 Q50 17 64 25 L62 29 L38 29 Z"
+          fill={crimson}
+          stroke={darkInk}
+          strokeWidth="0.9"
+        />
+        <rect x="38" y="27" width="24" height="3" fill={gold} stroke={darkInk} strokeWidth="0.75" />
+        {/* Pageboy Hair & Face */}
+        <path d="M37 30 Q33 39 38 45 L42 44 L42 30 Z M63 30 Q67 39 62 45 L58 44 L58 30 Z" fill="#d9a441" stroke={darkInk} strokeWidth="0.8" />
+        <path
+          d="M41.5 30 Q42 43 50 45 Q58 43 58.5 30 Q50 28.5 41.5 30 Z"
+          fill={skin}
+          stroke={darkInk}
+          strokeWidth="0.9"
+        />
+        <circle cx="46.5" cy="35.5" r="0.95" fill={darkInk} />
+        <circle cx="53.5" cy="35.5" r="0.95" fill={darkInk} />
+        <path d="M48 40 L52 40" stroke={darkInk} strokeWidth="0.9" />
+        {/* Ornate Tunic */}
+        <path d="M24 70 L30 47 L70 47 L76 70 Z" fill={royalBlue} stroke={darkInk} strokeWidth="1" />
+        <path d="M37 47 L50 70 L63 47 Z" fill={crimson} stroke={darkInk} strokeWidth="0.85" />
+        <path d="M37 47 L50 54 L63 47 L59 44 L41 44 Z" fill={gold} stroke={darkInk} strokeWidth="0.8" />
+        <polygon points="50,55 54,62 50,68 46,62" fill={gold} stroke={darkInk} strokeWidth="0.75" />
+        <line x1="23" y1="69.5" x2="77" y2="69.5" stroke={gold} strokeWidth="1.6" />
+      </g>
+    );
+  };
 
   return (
     <g data-testid={`court-illustration-${rank}`}>
-      {/* Framed court panel with dark & gold borders */}
+      <defs>
+        <clipPath id={clipId}>
+          <rect x="20" y="14" width="60" height="56" />
+        </clipPath>
+      </defs>
+
+      {/* Crisp cream court panel with double black & gold hairline border */}
       <rect
-        x="21"
-        y="16"
-        width="58"
-        height="108"
+        x="20"
+        y="14"
+        width="60"
+        height="112"
         rx="2"
-        fill="#fffdf7"
+        fill={cream}
         stroke={darkInk}
-        strokeWidth="1.2"
+        strokeWidth="1.25"
       />
       <rect
-        x="23.5"
-        y="18.5"
-        width="53"
-        height="103"
+        x="22"
+        y="16"
+        width="56"
+        height="108"
         rx="1"
         fill="none"
         stroke={gold}
-        strokeWidth="0.8"
+        strokeWidth="0.75"
       />
 
-      {/* Inner corner suit symbols (top-left & bottom-right) */}
-      <SuitPath suit={suit} color={color} x={29} y={26} scale={0.58} />
-      <SuitPath suit={suit} color={color} x={71} y={114} scale={0.58} flip />
-
-      {rank === 'K' && (
-        <g>
-          {/* Seated King head-to-waist */}
-          {/* Crown */}
-          <path
-            d="M37 40 L39 27 L45 34 L50 25 L55 34 L61 27 L63 40 Z"
-            fill={gold}
-            stroke={darkInk}
-            strokeWidth="0.9"
-          />
-          <rect x="37" y="38.5" width="26" height="3.2" fill={royalRed} stroke={darkInk} strokeWidth="0.7" />
-          {/* Hair & Face */}
-          <path d="M38 42 Q35 55 40 60 L60 60 Q65 55 62 42 Z" fill="#e5c16c" stroke={darkInk} strokeWidth="0.8" />
-          <circle cx="50" cy="50" r="8.5" fill="#f6dcc3" stroke={darkInk} strokeWidth="0.9" />
-          <circle cx="47" cy="48.5" r="1" fill={darkInk} />
-          <circle cx="53" cy="48.5" r="1" fill={darkInk} />
-          <path d="M43 52.5 Q50 61 57 52.5 Q55 58 50 59 Q45 58 43 52.5 Z" fill="#d6d3d1" stroke={darkInk} strokeWidth="0.7" />
-          {/* Robes (head to waist) */}
-          <path
-            d="M27 116 L33 65 L67 65 L73 116 Z"
-            fill={primaryRobe}
-            stroke={darkInk}
-            strokeWidth="1"
-          />
-          <path d="M41 65 L50 116 L59 65 Z" fill={trimRobe} stroke={darkInk} strokeWidth="0.8" />
-          {/* Gold collar & belt */}
-          <path d="M34 65 L50 75 L66 65 L62 60 L38 60 Z" fill={gold} stroke={darkInk} strokeWidth="0.8" />
-          <rect x="31" y="96" width="38" height="5" fill={gold} stroke={darkInk} strokeWidth="0.8" />
-          {/* Sword hilt */}
-          <line x1="69" y1="30" x2="69" y2="85" stroke="#94a3b8" strokeWidth="2.4" />
-          <line x1="64" y1="45" x2="74" y2="45" stroke={gold} strokeWidth="2.2" />
-        </g>
-      )}
-
-      {rank === 'Q' && (
-        <g>
-          {/* Seated Queen head-to-waist */}
-          {/* Coronet / Crown & veil */}
-          <path
-            d="M36 41 Q32 58 37 64 L63 64 Q68 58 64 41 Z"
-            fill={darkInk}
-          />
-          <path
-            d="M39 40 L42 29 L47 35 L50 26 L53 35 L58 29 L61 40 Z"
-            fill={gold}
-            stroke={darkInk}
-            strokeWidth="0.9"
-          />
-          <circle cx="50" cy="26" r="1.6" fill={royalRed} />
-          {/* Face */}
-          <circle cx="50" cy="49.5" r="8.3" fill="#f8e1cc" stroke={darkInk} strokeWidth="0.9" />
-          <circle cx="47" cy="48.5" r="1" fill={darkInk} />
-          <circle cx="53" cy="48.5" r="1" fill={darkInk} />
-          <path d="M47.8 53 Q50 54.6 52.2 53" fill="none" stroke={royalRed} strokeWidth="1.1" />
-          {/* Gown & Mantle */}
-          <path
-            d="M28 116 L34 65 L66 65 L72 116 Z"
-            fill={darkInk}
-            stroke={darkInk}
-            strokeWidth="1"
-          />
-          <path d="M39 65 L50 116 L61 65 Z" fill={primaryRobe} stroke={darkInk} strokeWidth="0.8" />
-          <path d="M44 65 L50 96 L56 65 Z" fill={trimRobe} />
-          {/* Gold collar & rose scepter */}
-          <path d="M36 65 Q50 74 64 65 L60 60 L40 60 Z" fill={gold} stroke={darkInk} strokeWidth="0.8" />
-          <line x1="69" y1="62" x2="69" y2="104" stroke={gold} strokeWidth="1.8" />
-          <circle cx="69" cy="59" r="3.8" fill={royalRed} stroke={darkInk} strokeWidth="0.7" />
-        </g>
-      )}
-
-      {rank === 'J' && (
-        <g>
-          {/* Seated Jack head-to-waist */}
-          {/* Tudor Hat */}
-          <path
-            d="M35 37 Q50 28 65 37 L61 42 L39 42 Z"
-            fill={royalRed}
-            stroke={darkInk}
-            strokeWidth="0.9"
-          />
-          <rect x="38" y="39.5" width="24" height="3.2" fill={gold} stroke={darkInk} strokeWidth="0.7" />
-          {/* Hair & Face */}
-          <path d="M39 42 Q37 54 41 59 L59 59 Q63 54 61 42 Z" fill="#d9a441" stroke={darkInk} strokeWidth="0.8" />
-          <circle cx="50" cy="50" r="8.2" fill="#f6dcc3" stroke={darkInk} strokeWidth="0.9" />
-          <circle cx="47.2" cy="49" r="1" fill={darkInk} />
-          <circle cx="52.8" cy="49" r="1" fill={darkInk} />
-          <path d="M48 53.2 L52 53.2" stroke={darkInk} strokeWidth="1" />
-          {/* Tunic & Waist Sash */}
-          <path
-            d="M28 116 L34 65 L66 65 L72 116 Z"
-            fill={primaryRobe}
-            stroke={darkInk}
-            strokeWidth="1"
-          />
-          <path d="M41 65 L50 116 L59 65 Z" fill={trimRobe} stroke={darkInk} strokeWidth="0.8" />
-          <path d="M36 65 L50 74 L64 65 L61 60 L39 60 Z" fill={gold} stroke={darkInk} strokeWidth="0.8" />
-          <rect x="32" y="96" width="36" height="4.8" fill={gold} stroke={darkInk} strokeWidth="0.8" />
-          {/* Staff */}
-          <line x1="70" y1="36" x2="70" y2="112" stroke={gold} strokeWidth="2.2" />
-          <circle cx="70" cy="35" r="2.6" fill={darkInk} />
-        </g>
-      )}
+      {/* Double-headed symmetric court art: Top normal + Bottom rotated 180deg */}
+      <g clipPath={`url(#${clipId})`}>{renderHalfFigure()}</g>
+      <g transform="rotate(180 50 70)" clipPath={`url(#${clipId})`}>
+        {renderHalfFigure()}
+      </g>
     </g>
   );
 }
@@ -350,100 +405,112 @@ function JokerIllustration() {
 
   return (
     <g data-testid="joker-jester">
-      {/* Black vertical JOKER label on both sides */}
+      {/* Vertical upright serif JOKER labels top-left & rotated bottom-right */}
       <text
         x="11"
-        y="70"
+        y="16"
         textAnchor="middle"
         fill={black}
-        fontSize="9"
+        fontSize="7.4"
         fontWeight="800"
-        letterSpacing="1.8"
-        transform="rotate(-90 11 70)"
+        fontFamily="Georgia, serif"
+        style={{ writingMode: 'vertical-rl', textOrientation: 'upright' }}
       >
         JOKER
       </text>
       <text
-        x="89"
-        y="70"
+        x="11"
+        y="16"
         textAnchor="middle"
         fill={black}
-        fontSize="9"
+        fontSize="7.4"
         fontWeight="800"
-        letterSpacing="1.8"
-        transform="rotate(90 89 70)"
+        fontFamily="Georgia, serif"
+        style={{ writingMode: 'vertical-rl', textOrientation: 'upright' }}
+        transform="rotate(180 50 70)"
       >
         JOKER
       </text>
 
-      {/* Red and black 3-pronged jester hat with gold bells & headband */}
+      {/* Classic 3-pointed red & black jester hat with gold bells */}
       <path
-        d="M50 53 Q31 35 24 53 Q35 50 43 58 Z"
+        d="M47 50 Q28 28 21 51 Q33 48 41 55 Z"
         fill={red}
         stroke={black}
-        strokeWidth="1.2"
+        strokeWidth="1.15"
       />
       <path
-        d="M46 54 Q48 28 57 35 Q53 45 54 55 Z"
+        d="M45 51 Q44 21 56 29 Q52 41 53 52 Z"
         fill={black}
         stroke={black}
-        strokeWidth="1.2"
+        strokeWidth="1.15"
       />
       <path
-        d="M51 54 Q69 36 76 54 Q65 50 57 58 Z"
+        d="M48 49 Q49 27 56 30 Q52 39 51 49 Z"
+        fill={red}
+      />
+      <path
+        d="M52 50 Q71 31 79 52 Q67 48 59 55 Z"
         fill={red}
         stroke={black}
-        strokeWidth="1.2"
+        strokeWidth="1.15"
       />
+      {/* Left black cap stripe accent */}
+      <path d="M40 53 Q30 39 24 49 Q34 48 42 54 Z" fill={black} />
       {/* Gold headband */}
       <path
-        d="M39 56 Q50 51 61 56 L59 60 Q50 56 41 60 Z"
+        d="M38 54 Q50 48 62 54 L60 58.5 Q50 53.5 40 58.5 Z"
         fill={gold}
         stroke={black}
-        strokeWidth="1"
+        strokeWidth="0.95"
       />
       {/* Gold bells on hat tips */}
-      <circle cx="24" cy="53.5" r="2.7" fill={gold} stroke={black} strokeWidth="0.9" />
-      <circle cx="57" cy="34.5" r="2.7" fill={gold} stroke={black} strokeWidth="0.9" />
-      <circle cx="76" cy="54" r="2.7" fill={gold} stroke={black} strokeWidth="0.9" />
+      <circle cx="20.5" cy="51.5" r="2.7" fill={gold} stroke={black} strokeWidth="0.9" />
+      <circle cx="56.5" cy="29" r="2.7" fill={gold} stroke={black} strokeWidth="0.9" />
+      <circle cx="79" cy="52" r="2.7" fill={gold} stroke={black} strokeWidth="0.9" />
 
-      {/* White face with arched brows & red-and-black smiling mouth */}
+      {/* Sculpted classic monochrome jester face */}
       <path
-        d="M40 58 Q39 74 50 78 Q61 74 60 58 Q50 55 40 58 Z"
+        d="M39.5 57 Q38.5 75 50 79 Q61.5 75 60.5 57 Q50 53.5 39.5 57 Z"
         fill="#ffffff"
         stroke={black}
-        strokeWidth="1.3"
+        strokeWidth="1.25"
       />
-      <path d="M43 62 Q45.5 60 48 62" fill="none" stroke={black} strokeWidth="1.1" strokeLinecap="round" />
-      <path d="M52 62 Q54.5 60 57 62" fill="none" stroke={black} strokeWidth="1.1" strokeLinecap="round" />
-      <circle cx="45.5" cy="64.5" r="1.2" fill={black} />
-      <circle cx="54.5" cy="64.5" r="1.2" fill={black} />
-      {/* Red & black mouth */}
+      {/* Brows, eyes, nose contour, cheerful grin */}
+      <path d="M42.5 61.5 Q45.5 59.5 48.2 61.5" fill="none" stroke={black} strokeWidth="1.1" strokeLinecap="round" />
+      <path d="M51.8 61.5 Q54.5 59.5 57.5 61.5" fill="none" stroke={black} strokeWidth="1.1" strokeLinecap="round" />
+      <circle cx="45.5" cy="64" r="1.25" fill={black} />
+      <circle cx="54.5" cy="64" r="1.25" fill={black} />
+      <path d="M50 63.5 L48.8 67.5 L51.2 67.5" fill="none" stroke={black} strokeWidth="0.85" strokeLinecap="round" />
+      <path d="M42 68.5 Q43.5 67 44.5 68.8 M58 68.5 Q56.5 67 55.5 68.8" fill="none" stroke={black} strokeWidth="0.8" />
       <path
-        d="M44 69.5 Q50 75.5 56 69.5 Q50 71 44 69.5 Z"
+        d="M43.5 70 Q50 76.5 56.5 70 Q50 71.5 43.5 70 Z"
         fill={red}
         stroke={black}
         strokeWidth="1"
       />
+      <path d="M45.5 71 Q50 72.5 54.5 71" fill="none" stroke="#ffffff" strokeWidth="1" />
 
-      {/* Red and black scalloped collar with gold bells */}
+      {/* 6-pointed alternating red & black ruff collar with gold bells */}
       <polygon
-        points="38,79 30,87 40,91 37,101 46,94 50,104"
+        points="40,79 27,85 37,90 34,101 44,94 50,106"
         fill={red}
         stroke={black}
         strokeWidth="1"
       />
       <polygon
-        points="62,79 70,87 60,91 63,101 54,94 50,104"
+        points="60,79 73,85 63,90 66,101 56,94 50,106"
         fill={black}
         stroke={black}
         strokeWidth="1"
       />
-      <circle cx="30" cy="87" r="2.3" fill={gold} stroke={black} strokeWidth="0.8" />
-      <circle cx="37" cy="101" r="2.3" fill={gold} stroke={black} strokeWidth="0.8" />
-      <circle cx="50" cy="104" r="2.3" fill={gold} stroke={black} strokeWidth="0.8" />
-      <circle cx="63" cy="101" r="2.3" fill={gold} stroke={black} strokeWidth="0.8" />
-      <circle cx="70" cy="87" r="2.3" fill={gold} stroke={black} strokeWidth="0.8" />
+      <polygon points="44,80 39,92 48,89" fill={black} />
+      <polygon points="56,80 61,92 52,89" fill={red} />
+      <circle cx="26.5" cy="85" r="2.3" fill={gold} stroke={black} strokeWidth="0.8" />
+      <circle cx="34" cy="101" r="2.3" fill={gold} stroke={black} strokeWidth="0.8" />
+      <circle cx="50" cy="106.5" r="2.3" fill={gold} stroke={black} strokeWidth="0.8" />
+      <circle cx="66" cy="101" r="2.3" fill={gold} stroke={black} strokeWidth="0.8" />
+      <circle cx="73.5" cy="85" r="2.3" fill={gold} stroke={black} strokeWidth="0.8" />
     </g>
   );
 }
@@ -725,41 +792,59 @@ export function CardBack({
           opacity="0.85"
         />
 
+        {/* Inner ornate filigree scrolls + diamond lattice + spade medallion */}
+        <path
+          d="M22 25 Q29 19 36 24 Q31 30 25 27 M78 25 Q71 19 64 24 Q69 30 75 27 M22 115 Q29 121 36 116 Q31 110 25 113 M78 115 Q71 121 64 116 Q69 110 75 113"
+          fill="none"
+          stroke={gold}
+          strokeWidth="0.95"
+          strokeLinecap="round"
+          opacity="0.9"
+        />
+        {/* Top & bottom miniature crown motifs */}
+        <path
+          d="M44 21 L46 16.5 L50 19.5 L54 16.5 L56 21 Z M44 119 L46 123.5 L50 120.5 L54 123.5 L56 119 Z"
+          fill="none"
+          stroke={gold}
+          strokeWidth="0.85"
+        />
+
         {/* Inner diamond frame */}
         <polygon
           points="50,24 81,70 50,116 19,70"
           fill="#7f1d1d"
-          fillOpacity="0.55"
+          fillOpacity="0.58"
           stroke={gold}
-          strokeWidth="1.2"
+          strokeWidth="1.25"
         />
         <polygon
           points="50,29 77,70 50,111 23,70"
           fill="none"
           stroke={gold}
-          strokeWidth="0.7"
-          opacity="0.9"
+          strokeWidth="0.75"
+          opacity="0.92"
         />
 
         {/* Center spade medallion */}
         <circle
           cx="50"
           cy="70"
-          r="14"
+          r="14.5"
           fill="#991b1b"
           stroke={gold}
-          strokeWidth="1.3"
+          strokeWidth="1.35"
         />
         <circle
           cx="50"
           cy="70"
-          r="11.5"
+          r="11.8"
           fill="none"
           stroke={gold}
-          strokeWidth="0.6"
-          opacity="0.85"
+          strokeWidth="0.65"
+          opacity="0.88"
         />
-        <SuitPath suit="spade" color={gold} x={50} y={70} scale={1.15} />
+        <SuitPath suit="spade" color={gold} x={50} y={70} scale={1.18} />
+        <SuitPath suit="spade" color="#991b1b" x={50} y={70} scale={0.58} />
       </svg>
     </div>
   );
