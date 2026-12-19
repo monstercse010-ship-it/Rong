@@ -157,7 +157,7 @@ function SuitPath({
       data-testid={testId}
       transform={transform}
       fill={color}
-      d="M0 -8 A3.4 3.4 0 1 1 -2.8 -2.8 A3.5 3.5 0 1 1 -0.6 3.5 L-2.2 8 L2.2 8 L0.6 3.5 A3.5 3.5 0 1 1 2.8 -2.8 A3.4 3.4 0 1 1 0 -8 Z"
+      d="M0 -8 C-2.2 -8 -3.8 -6.3 -3.8 -4.2 C-3.8 -3 -3.2 -2 -2.3 -1.3 C-4.8 -1.6 -7.2 0.2 -7.2 2.8 C-7.2 5.1 -5.3 6.8 -3.1 6.8 C-1.7 6.8 -0.6 6 -0.2 5 L-2.1 8.4 L2.1 8.4 L0.2 5 C0.6 6 1.7 6.8 3.1 6.8 C5.3 6.8 7.2 5.1 7.2 2.8 C7.2 0.2 4.8 -1.6 2.3 -1.3 C3.2 -2 3.8 -3 3.8 -4.2 C3.8 -6.3 2.2 -8 0 -8 Z"
     />
   );
 }
@@ -363,26 +363,26 @@ function CourtIllustration({
     <g data-testid={`court-illustration-${rank}`}>
       <defs>
         <clipPath id={clipId}>
-          <rect x="20" y="14" width="60" height="56" />
+          <rect x="21.5" y="15" width="57" height="55" />
         </clipPath>
       </defs>
 
       {/* Crisp cream court panel with double black & gold hairline border */}
       <rect
-        x="20"
-        y="14"
-        width="60"
-        height="112"
+        x="21.5"
+        y="15"
+        width="57"
+        height="110"
         rx="2"
         fill={cream}
         stroke={darkInk}
-        strokeWidth="1.25"
+        strokeWidth="1.2"
       />
       <rect
-        x="22"
-        y="16"
-        width="56"
-        height="108"
+        x="23.5"
+        y="17"
+        width="53"
+        height="106"
         rx="1"
         fill="none"
         stroke={gold}
@@ -407,9 +407,9 @@ function JokerIllustration() {
     <g data-testid="joker-jester">
       {/* Vertical upright serif JOKER labels top-left & rotated bottom-right */}
       <text
-        x="11"
-        y="16"
-        textAnchor="middle"
+        x="11.5"
+        y="10"
+        textAnchor="start"
         fill={black}
         fontSize="7.4"
         fontWeight="800"
@@ -419,9 +419,9 @@ function JokerIllustration() {
         JOKER
       </text>
       <text
-        x="11"
-        y="16"
-        textAnchor="middle"
+        x="11.5"
+        y="10"
+        textAnchor="start"
         fill={black}
         fontSize="7.4"
         fontWeight="800"
