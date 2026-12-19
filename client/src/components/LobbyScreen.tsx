@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { BotDifficulty, GameMode, RoomView, SeatKind } from '@rong/shared';
 import type { ConnectionStatus } from '../hooks/useGameSocket';
-import { AddBotDialog } from './Modals';
+import { AddBotDialog, AvatarPickerDialog } from './Modals';
 import { SeatAvatar } from './SeatAvatar';
 
 export function getOvalSlotClass(offset: number, mode: GameMode): string {
@@ -48,6 +48,9 @@ const DEFAULT_FRIENDS: FriendInvite[] = [
 interface LobbyScreenProps {
   status: ConnectionStatus;
   roomView: RoomView | null;
+  myAvatar?: string;
+  onSelectMyAvatar?: (avatar: string) => void;
+  onSetSeatAvatar?: (avatar: string, seatIndex?: number) => void;
   onCreateRoom: (playerName: string, mode: GameMode, roomName?: string) => void;
   onJoinRoom: (roomCode: string, playerName: string) => void;
   onUpdateMode: (mode: GameMode) => void;
@@ -69,6 +72,9 @@ interface LobbyScreenProps {
 export function LobbyScreen({
   status,
   roomView,
+  myAvatar: myAvatarProp,
+  onSelectMyAvatar,
+  onSetSeatAvatar,
   onCreateRoom,
   onJoinRoom,
   onUpdateMode,
@@ -87,6 +93,12 @@ export function LobbyScreen({
   const [joinCode, setJoinCode] = useState('');
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
   const [botDialogSeat, setBotDialogSeat] = useState<number | null>(null);
+  const [avatarDialogTarget, setAvatarDialogTarget] = useState<
+    { kind: 'profile' } | { kind: 'seat'; seatIndex: number } | null
+  >(null);
+  const [localMyAvatar, setLocalMyAvatar] = useState('');
+  const [localSeatAvatars, setLocalSeatAvatars] = useState<Record<number, string>>({});
+  const effectiveMyAvatar = myAvatarProp ?? localMyAvatar;
   const [friends, setFriends] = useState<FriendInvite[]>(DEFAULT_FRIENDS);
 
   useEffect(() => {
@@ -258,7 +270,38 @@ export function LobbyScreen({
                   className={`seat-node team-${seat.team} ${slotClass}`}
                 >
                   <div className="seat-node-top">
-                    <SeatAvatar seat={seat} />
+                    {seat.kind !== 'empty' && (isMe || isHost) ? (
+                      <button
+                        type="button"
+                        className="seat-avatar-edit-btn"
+                        data-testid={`seat-avatar-btn-${seat.seatIndex + 1}`}
+                        aria-label={`Change avatar for ${seat.name}`}
+                        title="Change avatar or photo"
+                        onClick={() =>
+                          setAvatarDialogTarget({
+                            kind: 'seat',
+                            seatIndex: seat.seatIndex,
+                          })
+                        }
+                      >
+                        <SeatAvatar
+                          seat={{
+                            ...seat,
+                            avatar: localSeatAvatars[seat.seatIndex] ?? seat.avatar,
+                          }}
+                        />
+                        <span className="avatar-edit-badge" aria-hidden="true">
+                          ✎
+                        </span>
+                      </button>
+                    ) : (
+                      <SeatAvatar
+                        seat={{
+                          ...seat,
+                          avatar: localSeatAvatars[seat.seatIndex] ?? seat.avatar,
+                        }}
+                      />
+                    )}
                     <div className="seat-node-info">
                       <span className="seat-node-name">
                         {seat.kind === 'empty'
@@ -365,6 +408,32 @@ export function LobbyScreen({
             setBotDialogSeat(null);
           }}
         />
+
+        <AvatarPickerDialog
+          open={avatarDialogTarget !== null}
+          title={
+            avatarDialogTarget?.kind === 'seat'
+              ? `Avatar for ${roomView.seats[avatarDialogTarget.seatIndex]?.name ?? 'Player'}`
+              : 'Choose Your Avatar'
+          }
+          currentAvatar={
+            avatarDialogTarget?.kind === 'seat'
+              ? (localSeatAvatars[avatarDialogTarget.seatIndex] ??
+                roomView.seats[avatarDialogTarget.seatIndex]?.avatar)
+              : effectiveMyAvatar
+          }
+          onClose={() => setAvatarDialogTarget(null)}
+          onSelectAvatar={(nextAvatar) => {
+            if (avatarDialogTarget?.kind === 'seat') {
+              setLocalSeatAvatars((prev) => ({
+                ...prev,
+                [avatarDialogTarget.seatIndex]: nextAvatar,
+              }));
+              onSetSeatAvatar?.(nextAvatar, avatarDialogTarget.seatIndex);
+            }
+            setAvatarDialogTarget(null);
+          }}
+        />
       </main>
     );
   }
@@ -411,18 +480,44 @@ export function LobbyScreen({
           </div>
         </div>
 
-        <div className="field-group" style={{ marginBlockEnd: '1rem' }}>
-          <label htmlFor="player-name-input">Your Display Name</label>
-          <input
-            id="player-name-input"
-            className="text-input"
-            type="text"
-            maxLength={20}
-            autoComplete="nickname"
-            value={playerName}
-            onChange={(e) => setPlayerName(e.target.value)}
-            placeholder="Enter your name"
-          />
+        <div className="lobby-profile-row">
+          <div className="field-group" style={{ flex: '1 1 220px' }}>
+            <label htmlFor="player-name-input">Your Display Name</label>
+            <input
+              id="player-name-input"
+              className="text-input"
+              type="text"
+              maxLength={20}
+              autoComplete="nickname"
+              value={playerName}
+              onChange={(e) => setPlayerName(e.target.value)}
+              placeholder="Enter your name"
+            />
+          </div>
+
+          <div className="lobby-avatar-picker-card">
+            <SeatAvatar
+              seat={{
+                seatIndex: 0,
+                team: 0,
+                kind: 'human',
+                status: 'ready',
+                name: playerName || 'Player',
+                avatar: effectiveMyAvatar || undefined,
+                connected: true,
+                isHost: true,
+                cardCount: 0,
+              }}
+            />
+            <button
+              type="button"
+              className="btn btn-sm btn-secondary"
+              data-testid="choose-my-avatar-btn"
+              onClick={() => setAvatarDialogTarget({ kind: 'profile' })}
+            >
+              Choose Avatar / Photo
+            </button>
+          </div>
         </div>
 
         <div className="lobby-grid">
@@ -582,6 +677,18 @@ export function LobbyScreen({
           </div>
         </div>
       </section>
+
+      <AvatarPickerDialog
+        open={avatarDialogTarget?.kind === 'profile'}
+        title="Choose Your Avatar"
+        currentAvatar={effectiveMyAvatar}
+        onClose={() => setAvatarDialogTarget(null)}
+        onSelectAvatar={(nextAvatar) => {
+          setLocalMyAvatar(nextAvatar);
+          onSelectMyAvatar?.(nextAvatar);
+          setAvatarDialogTarget(null);
+        }}
+      />
     </main>
   );
 }

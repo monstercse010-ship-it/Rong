@@ -26,7 +26,9 @@ import {
   type DealAnimationConfig,
 } from '../utils/dealing';
 import { Card, CardBack, SUIT_META } from './Card';
+import { AvatarPickerDialog } from './Modals';
 import { SoundBar } from './SoundBar';
+import { AvatarGraphic } from '../utils/avatars';
 
 export type TableSlot =
   | 'bottom-center'
@@ -296,6 +298,7 @@ interface TableScreenProps {
   soundMuted?: boolean;
   onMusicVolumeChange?: (volume: number) => void;
   onToggleSoundMute?: () => void;
+  onSetSeatAvatar?: (avatar: string, seatIndex?: number) => void;
   onPlaceBid: (bid: number | 'skip') => void;
   onSelectTrump: (suit: Suit) => void;
   onPlayCard: (cardId: string) => void;
@@ -311,6 +314,7 @@ export function TableScreen({
   soundMuted: soundMutedProp,
   onMusicVolumeChange,
   onToggleSoundMute,
+  onSetSeatAvatar,
   onPlaceBid,
   onSelectTrump,
   onPlayCard,
@@ -485,6 +489,8 @@ export function TableScreen({
     validBids[0] ?? null,
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  const [avatarSeatToEdit, setAvatarSeatToEdit] = useState<number | null>(null);
+  const [localSeatAvatars, setLocalSeatAvatars] = useState<Record<number, string>>({});
   const [internalVolume, setInternalVolume] = useState(DEFAULT_MUSIC_VOLUME);
   const [internalMuted, setInternalMuted] = useState(false);
   const effectiveVolume = musicVolume ?? internalVolume;
@@ -867,6 +873,8 @@ export function TableScreen({
               room.highestBidderSeatIndex === seat.seatIndex;
             const displayName = isMe ? 'You' : seat.name;
             const initial = displayName.trim().charAt(0).toUpperCase() || 'P';
+            const seatAvatar = localSeatAvatars[seat.seatIndex] ?? seat.avatar;
+            const canEditAvatar = isMe || Boolean(mySeat?.isHost);
             const cardCount = isDealing
               ? (dealtCountsBySeat[seat.seatIndex] ?? 0)
               : isMe && room.myHand.length > 0
@@ -890,8 +898,18 @@ export function TableScreen({
                   </span>
                 )}
 
-                <div
-                  className={`table-seat-avatar team-${seat.team} ${active ? 'is-active' : ''}`}
+                <button
+                  type="button"
+                  disabled={!canEditAvatar}
+                  className={`table-seat-avatar team-${seat.team} ${active ? 'is-active' : ''} ${canEditAvatar ? 'is-editable-avatar' : ''}`}
+                  data-testid={`table-avatar-btn-${seat.seatIndex + 1}`}
+                  aria-label={canEditAvatar ? `Change avatar for ${displayName}` : displayName}
+                  title={canEditAvatar ? 'Tap to change avatar or photo' : displayName}
+                  onClick={() => {
+                    if (canEditAvatar) {
+                      setAvatarSeatToEdit(seat.seatIndex);
+                    }
+                  }}
                 >
                   {active && (
                     <svg
@@ -916,10 +934,12 @@ export function TableScreen({
                       />
                     </svg>
                   )}
-                  <span className="table-seat-initial" aria-hidden="true">
-                    {initial}
-                  </span>
-                </div>
+                  <AvatarGraphic
+                    avatar={seatAvatar}
+                    alt={displayName}
+                    fallbackInitials={initial}
+                  />
+                </button>
 
                 <span className="table-seat-name" title={seat.name}>
                   {displayName}
@@ -1223,6 +1243,36 @@ export function TableScreen({
           })}
         </div>
       </section>
+
+      <AvatarPickerDialog
+        open={avatarSeatToEdit !== null}
+        title={
+          avatarSeatToEdit !== null
+            ? `Avatar for ${
+                avatarSeatToEdit === mySeatIndex
+                  ? 'You'
+                  : (room.seats[avatarSeatToEdit]?.name ?? `Seat ${avatarSeatToEdit + 1}`)
+              }`
+            : 'Choose Player Avatar'
+        }
+        currentAvatar={
+          avatarSeatToEdit !== null
+            ? (localSeatAvatars[avatarSeatToEdit] ??
+              room.seats[avatarSeatToEdit]?.avatar)
+            : undefined
+        }
+        onClose={() => setAvatarSeatToEdit(null)}
+        onSelectAvatar={(nextAvatar) => {
+          if (avatarSeatToEdit !== null) {
+            setLocalSeatAvatars((prev) => ({
+              ...prev,
+              [avatarSeatToEdit]: nextAvatar,
+            }));
+            onSetSeatAvatar?.(nextAvatar, avatarSeatToEdit);
+          }
+          setAvatarSeatToEdit(null);
+        }}
+      />
     </div>
   );
 }

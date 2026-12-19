@@ -283,4 +283,58 @@ describe('Server RoomManager unit tests', () => {
     }
     expect(jokerPlayed).toBe(true);
   });
+
+  it('allows setting preset or gallery data-URL avatars for self or bots (host only for others) and broadcasts to room', () => {
+    const mgr = new RoomManager();
+    const host = createMockWs();
+    const guest = createMockWs();
+
+    mgr.handleMessage(host.ws, {
+      type: 'create_room',
+      playerName: 'Host',
+      mode: 4,
+      avatar: 'preset:royal-king',
+    });
+    const code = host.lastState()!.roomCode;
+    expect(host.lastState()!.seats[0].avatar).toBe('preset:royal-king');
+
+    mgr.handleMessage(guest.ws, {
+      type: 'join_room',
+      roomCode: code,
+      playerName: 'Nadia',
+      avatar: 'preset:scarlet-queen',
+    });
+    expect(host.lastState()!.seats[1].avatar).toBe('preset:scarlet-queen');
+
+    // Host assigns avatar to Bot 3
+    mgr.handleMessage(host.ws, {
+      type: 'set_seat',
+      seatIndex: 2,
+      kind: 'bot',
+      botDifficulty: 'high',
+    });
+    mgr.handleMessage(host.ws, {
+      type: 'set_avatar',
+      seatIndex: 2,
+      avatar: 'preset:cyber-fox',
+    });
+    expect(guest.lastState()!.seats[2].avatar).toBe('preset:cyber-fox');
+
+    // Guest cannot alter another seat's avatar
+    mgr.handleMessage(guest.ws, {
+      type: 'set_avatar',
+      seatIndex: 0,
+      avatar: 'preset:neon-cat',
+    });
+    expect(guest.errors().at(-1)).toMatch(/only the host/i);
+    expect(host.lastState()!.seats[0].avatar).toBe('preset:royal-king');
+
+    // Guest updates own avatar with compressed gallery image data URL
+    const sampleGalleryDataUrl = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQ==';
+    mgr.handleMessage(guest.ws, {
+      type: 'set_avatar',
+      avatar: sampleGalleryDataUrl,
+    });
+    expect(host.lastState()!.seats[1].avatar).toBe(sampleGalleryDataUrl);
+  });
 });

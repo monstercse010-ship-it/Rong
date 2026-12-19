@@ -30,6 +30,7 @@ import {
   resetBgMusicForTests,
   unlockBgMusic,
 } from '../src/audio/bgMusic';
+import { PRESET_AVATARS } from '../src/utils/avatars';
 
 function makeLobbySeats(): SeatInfo[] {
   return [
@@ -1328,5 +1329,107 @@ describe('Looping Background Music & Sound Bar Controls', () => {
     expect(mockEl.volume).toBeCloseTo(0.2);
     expect(mockEl.play).toHaveBeenCalledTimes(2);
     unlockBgMusic(50, false);
+  });
+});
+
+describe('Player Avatar Picker (14 Presets + Gallery Photo Upload)', () => {
+  it('offers 14 preset avatars and gallery upload from Lobby and Table seat icons', async () => {
+    expect(PRESET_AVATARS).toHaveLength(14);
+
+    const onSelectMyAvatar = vi.fn();
+    const onSetSeatAvatar = vi.fn();
+
+    const { rerender } = render(
+      <LobbyScreen
+        status="connected"
+        roomView={null}
+        onSelectMyAvatar={onSelectMyAvatar}
+        onCreateRoom={vi.fn()}
+        onJoinRoom={vi.fn()}
+        onUpdateMode={vi.fn()}
+        onSetSeat={vi.fn()}
+        onFillBots={vi.fn()}
+        onClaimSeat={vi.fn()}
+        onStartMatch={vi.fn()}
+        onLeaveRoom={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onReconnect={vi.fn()}
+      />,
+    );
+
+    // Welcome screen profile avatar button opens dialog with 14 presets + gallery button
+    fireEvent.click(screen.getByTestId('choose-my-avatar-btn'));
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByTestId('avatar-gallery-btn')).toBeInTheDocument();
+    expect(within(dialog).getByTestId('avatar-file-input')).toHaveAttribute('accept', 'image/*');
+    for (const preset of PRESET_AVATARS) {
+      expect(within(dialog).getByTestId(`avatar-option-${preset.id}`)).toBeInTheDocument();
+    }
+
+    fireEvent.click(within(dialog).getByTestId('avatar-option-preset:cyber-fox'));
+    expect(onSelectMyAvatar).toHaveBeenCalledWith('preset:cyber-fox');
+
+    // Room Lobby seat avatar icon lets user/host customize player & bot icons
+    const roomLobby = makeBaseRoom({
+      phase: 'lobby',
+      seats: makeLobbySeats(),
+    });
+    rerender(
+      <LobbyScreen
+        status="connected"
+        roomView={roomLobby}
+        onSetSeatAvatar={onSetSeatAvatar}
+        onCreateRoom={vi.fn()}
+        onJoinRoom={vi.fn()}
+        onUpdateMode={vi.fn()}
+        onSetSeat={vi.fn()}
+        onFillBots={vi.fn()}
+        onClaimSeat={vi.fn()}
+        onStartMatch={vi.fn()}
+        onLeaveRoom={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onReconnect={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('seat-avatar-btn-3'));
+    const lobbyAvatarDialog = screen.getByRole('dialog');
+    fireEvent.click(within(lobbyAvatarDialog).getByTestId('avatar-option-preset:neon-cat'));
+    expect(onSetSeatAvatar).toHaveBeenCalledWith('preset:neon-cat', 2);
+
+    // In-game TableScreen seat avatar icon opens picker and updates avatar
+    rerender(
+      <TableScreen
+        room={makeBaseRoom({ phase: 'playing', roundNumber: 1, currentTurnSeatIndex: 0 })}
+        onSetSeatAvatar={onSetSeatAvatar}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('table-avatar-btn-1'));
+    const tableDialog = screen.getByRole('dialog');
+    fireEvent.click(within(tableDialog).getByTestId('avatar-option-preset:ace-ninja'));
+    expect(onSetSeatAvatar).toHaveBeenCalledWith('preset:ace-ninja', 0);
+    expect(screen.getByRole('img', { name: 'Shadow Ninja' })).toBeInTheDocument();
+
+    // Gallery photo upload on TableScreen renders custom image avatar
+    fireEvent.click(screen.getByTestId('table-avatar-btn-1'));
+    const fileInput = screen.getByTestId('avatar-file-input') as HTMLInputElement;
+    const imgFile = new File(['hello'], 'photo.png', { type: 'image/png' });
+    await act(async () => {
+      fireEvent.change(fileInput, { target: { files: [imgFile] } });
+      await new Promise((r) => setTimeout(r, 40));
+    });
+    expect(onSetSeatAvatar).toHaveBeenLastCalledWith(
+      expect.stringMatching(/^data:image\//),
+      0,
+    );
   });
 });

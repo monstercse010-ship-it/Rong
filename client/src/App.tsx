@@ -26,6 +26,7 @@ export function App() {
     joinRoom,
     updateMode,
     setSeat,
+    setAvatar,
     fillBots,
     claimSeat,
     startMatch,
@@ -39,6 +40,17 @@ export function App() {
 
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [myAvatar, setMyAvatar] = useState<string>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        return window.localStorage.getItem('rong_avatar_v1') ?? '';
+      } catch {
+        return '';
+      }
+    }
+    return '';
+  });
+  const [localSeatAvatars, setLocalSeatAvatars] = useState<Record<number, string>>({});
   const [audioPrefs, setAudioPrefs] = useState<{ volume: number; muted: boolean }>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -117,10 +129,61 @@ export function App() {
     });
   };
 
-  const isInActiveTable = roomView !== null && roomView.phase !== 'lobby';
+  const handleSelectMyAvatar = (nextAvatar: string) => {
+    setMyAvatar(nextAvatar);
+    if (typeof window !== 'undefined') {
+      try {
+        if (nextAvatar) {
+          window.localStorage.setItem('rong_avatar_v1', nextAvatar);
+        } else {
+          window.localStorage.removeItem('rong_avatar_v1');
+        }
+      } catch {
+        // Ignore storage errors.
+      }
+    }
+  };
+
+  const handleSetSeatAvatar = (nextAvatar: string, targetSeatIndex?: number) => {
+    const resolvedSeat = targetSeatIndex ?? roomView?.mySeatIndex ?? 0;
+    if (roomView && resolvedSeat === roomView.mySeatIndex) {
+      handleSelectMyAvatar(nextAvatar);
+    }
+    setLocalSeatAvatars((prev) => ({
+      ...prev,
+      [resolvedSeat]: nextAvatar,
+    }));
+    if (roomView) {
+      setAvatar(nextAvatar, resolvedSeat);
+    }
+  };
+
+  const roomViewWithAvatars =
+    roomView === null
+      ? null
+      : {
+          ...roomView,
+          seats: roomView.seats.map((seat) => {
+            const override = localSeatAvatars[seat.seatIndex];
+            const effectiveAvatar =
+              override !== undefined
+                ? override || undefined
+                : seat.avatar ??
+                  (seat.seatIndex === roomView.mySeatIndex && myAvatar
+                    ? myAvatar
+                    : undefined);
+            return {
+              ...seat,
+              avatar: effectiveAvatar,
+            };
+          }),
+        };
+
+  const isInActiveTable =
+    roomViewWithAvatars !== null && roomViewWithAvatars.phase !== 'lobby';
   const mySeat =
-    roomView && roomView.mySeatIndex !== null
-      ? roomView.seats[roomView.mySeatIndex]
+    roomViewWithAvatars && roomViewWithAvatars.mySeatIndex !== null
+      ? roomViewWithAvatars.seats[roomViewWithAvatars.mySeatIndex]
       : null;
 
   return (
@@ -143,15 +206,21 @@ export function App() {
           </div>
           <LobbyScreen
             status={status}
-            roomView={roomView}
-            onCreateRoom={createRoom}
-            onJoinRoom={joinRoom}
+            roomView={roomViewWithAvatars}
+            myAvatar={myAvatar}
+            onSelectMyAvatar={handleSelectMyAvatar}
+            onSetSeatAvatar={handleSetSeatAvatar}
+            onCreateRoom={(name, m, rName) => createRoom(name, m, rName, myAvatar || undefined)}
+            onJoinRoom={(code, name) => joinRoom(code, name, myAvatar || undefined)}
             onUpdateMode={updateMode}
             onSetSeat={setSeat}
             onFillBots={fillBots}
             onClaimSeat={claimSeat}
             onStartMatch={startMatch}
-            onLeaveRoom={leaveRoom}
+            onLeaveRoom={() => {
+              setLocalSeatAvatars({});
+              leaveRoom();
+            }}
             onOpenLeaderboard={() => setLeaderboardOpen(true)}
             onOpenRules={() => setRulesOpen(true)}
             onReconnect={reconnectSocket}
@@ -159,7 +228,8 @@ export function App() {
         </>
       ) : (
         <TableScreen
-          room={roomView}
+          room={roomViewWithAvatars}
+          onSetSeatAvatar={handleSetSeatAvatar}
           musicVolume={audioPrefs.volume}
           soundMuted={audioPrefs.muted}
           onMusicVolumeChange={handleVolumeChange}
@@ -169,7 +239,10 @@ export function App() {
           onPlayCard={playCard}
           onOpenLeaderboard={() => setLeaderboardOpen(true)}
           onOpenRules={() => setRulesOpen(true)}
-          onLeaveRoom={leaveRoom}
+          onLeaveRoom={() => {
+            setLocalSeatAvatars({});
+            leaveRoom();
+          }}
         />
       )}
 

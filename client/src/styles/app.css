@@ -1979,3 +1979,138 @@ dialog::backdrop {
     animation: none;
   }
 }
+
+/* ==========================================================================
+   Custom Player Avatars (14 SVG Presets + Gallery Photo Upload)
+   ========================================================================== */
+.lobby-profile-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 1rem;
+  margin-block-end: 1rem;
+}
+
+.lobby-avatar-picker-card {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.35rem 0.6rem;
+  border-radius: var(--radius-md);
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid var(--border-subtle);
+}
+
+.seat-avatar-edit-btn {
+  position: relative;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  border-radius: 50%;
+  display: inline-grid;
+  place-items: center;
+}
+
+.seat-avatar-edit-btn:hover .seat-avatar {
+  box-shadow: 0 0 0 2px var(--accent-gold);
+}
+
+.avatar-edit-badge {
+  position: absolute;
+  inset-inline-end: -2px;
+  inset-block-end: -2px;
+  inline-size: 16px;
+  block-size: 16px;
+  border-radius: 50%;
+  background: var(--accent-gold);
+  color: #1c1008;
+  font-size: 10px;
+  font-weight: 900;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid #160e31;
+}
+
+.seat-avatar,
+button.table-seat-avatar {
+  overflow: visible;
+}
+
+button.table-seat-avatar {
+  padding: 0;
+}
+
+button.table-seat-avatar:disabled {
+  cursor: default;
+}
+
+button.table-seat-avatar.is-editable-avatar:hover {
+  filter: brightness(1.08);
+}
+
+.avatar-photo-img,
+.avatar-preset-svg {
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: 50%;
+  display: block;
+  object-fit: cover;
+}
+
+.seat-avatar-inner {
+  position: relative;
+  z-index: 1;
+}
+
+.avatar-gallery-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.avatar-preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 0.55rem;
+}
+
+.avatar-preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.28rem;
+  padding: 0.45rem 0.25rem;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-primary);
+  transition: border-color 120ms ease, background-color 120ms ease, transform 120ms ease;
+}
+
+.avatar-preset-btn:hover {
+  border-color: var(--border-gold);
+  background: rgba(255, 255, 255, 0.11);
+  transform: translateY(-1px);
+}
+
+.avatar-preset-btn.is-selected {
+  border-color: var(--accent-gold);
+  background: rgba(245, 185, 66, 0.16);
+  box-shadow: 0 0 12px rgba(245, 185, 66, 0.35);
+}
+
+.avatar-preset-thumb {
+  inline-size: 46px;
+  block-size: 46px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+}
+
+.avatar-preset-name {
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.15;
+  text-align: center;
+}

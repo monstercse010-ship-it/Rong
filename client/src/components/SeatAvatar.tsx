@@ -1,5 +1,6 @@
 import type { SeatInfo } from '@rong/shared';
 import { CardBack } from './Card';
+import { AvatarGraphic } from '../utils/avatars';
 
 interface SeatAvatarProps {
   seat: SeatInfo;
@@ -46,9 +47,11 @@ export function SeatAvatar({
           />
         </svg>
       )}
-      <span className="seat-avatar-inner" aria-hidden="true">
-        {initials}
-      </span>
+      <AvatarGraphic
+        avatar={seat.avatar}
+        alt={seat.name}
+        fallbackInitials={initials}
+      />
     </div>
   );
 }

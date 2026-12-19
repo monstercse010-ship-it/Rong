@@ -40,6 +40,7 @@ interface SeatSlot {
   kind: SeatKind;
   botDifficulty?: BotDifficulty;
   name: string;
+  avatar?: string;
   isHost: boolean;
   reconnectToken: string | null;
   ws: WebSocket | null;
@@ -125,10 +126,19 @@ export class RoomManager {
   handleMessage(ws: WebSocket, msg: ClientMessage): void {
     switch (msg.type) {
       case 'create_room':
-        this.createRoom(ws, msg.playerName, msg.mode, msg.roomName);
+        this.createRoom(ws, msg.playerName, msg.mode, msg.roomName, msg.avatar);
         break;
       case 'join_room':
-        this.joinRoom(ws, msg.roomCode, msg.playerName, msg.reconnectToken);
+        this.joinRoom(
+          ws,
+          msg.roomCode,
+          msg.playerName,
+          msg.reconnectToken,
+          msg.avatar,
+        );
+        break;
+      case 'set_avatar':
+        this.handleSetAvatar(ws, msg.avatar, msg.seatIndex);
         break;
       case 'reconnect_room':
         this.reconnectRoom(ws, msg.roomCode, msg.reconnectToken);
@@ -174,11 +184,13 @@ export class RoomManager {
     rawName: string,
     mode: GameMode,
     rawRoomName?: string,
+    rawAvatar?: string,
   ): void {
     this.leaveRoom(ws);
 
     const playerName = this.sanitizeName(rawName, 'Host');
     const roomName = this.sanitizeName(rawRoomName ?? 'Friends Table', 'Friends Table');
+    const avatar = this.sanitizeAvatar(rawAvatar);
     const validMode: GameMode = mode === 4 ? 4 : 6;
     const roomCode = this.generateRoomCode();
     const token = this.generateToken();
@@ -190,6 +202,7 @@ export class RoomManager {
           seatIndex: 0,
           kind: 'human',
           name: playerName,
+          avatar,
           isHost: true,
           reconnectToken: token,
           ws,
@@ -239,6 +252,7 @@ export class RoomManager {
     rawCode: string,
     rawName: string,
     reconnectToken?: string,
+    rawAvatar?: string,
   ): void {
     const roomCode = rawCode.trim().replace(/^#/, '');
     const room = this.rooms.get(roomCode);
@@ -275,9 +289,11 @@ export class RoomManager {
     this.leaveRoom(ws);
 
     const token = this.generateToken();
+    const avatar = this.sanitizeAvatar(rawAvatar);
     targetSeat.kind = 'human';
     targetSeat.botDifficulty = undefined;
     targetSeat.name = playerName;
+    targetSeat.avatar = avatar ?? targetSeat.avatar;
     targetSeat.reconnectToken = token;
     targetSeat.ws = ws;
 
@@ -487,12 +503,14 @@ export class RoomManager {
     }
 
     const playerName = currentSeat.name;
+    const playerAvatar = currentSeat.avatar;
     const wasHost = currentSeat.isHost;
     const token = currentSeat.reconnectToken ?? this.generateToken();
 
     currentSeat.kind = 'empty';
     currentSeat.botDifficulty = undefined;
     currentSeat.name = 'Empty Seat';
+    currentSeat.avatar = undefined;
     currentSeat.isHost = false;
     currentSeat.reconnectToken = null;
     currentSeat.ws = null;
@@ -500,6 +518,7 @@ export class RoomManager {
     targetSeat.kind = 'human';
     targetSeat.botDifficulty = undefined;
     targetSeat.name = playerName;
+    targetSeat.avatar = playerAvatar;
     targetSeat.isHost = wasHost;
     targetSeat.reconnectToken = token;
     targetSeat.ws = ws;
@@ -971,6 +990,7 @@ export class RoomManager {
         botDifficulty: seat.botDifficulty,
         status,
         name: seat.name,
+        avatar: seat.avatar,
         connected,
         isHost: seat.isHost,
         cardCount: match ? (match.hands[seat.seatIndex]?.length ?? 0) : 0,
@@ -1066,6 +1086,54 @@ export class RoomManager {
 
   private sendError(ws: WebSocket, message: string): void {
     this.send(ws, { type: 'error', message });
+  }
+
+  private handleSetAvatar(
+    ws: WebSocket,
+    rawAvatar: string,
+    targetSeatIndex?: number,
+  ): void {
+    const ctx = this.requireSession(ws);
+    if (!ctx) return;
+    const { room, session } = ctx;
+
+    const resolvedSeatIndex =
+      targetSeatIndex === undefined ? session.seatIndex : targetSeatIndex;
+    if (resolvedSeatIndex < 0 || resolvedSeatIndex >= room.mode) {
+      this.sendError(ws, 'Invalid seat index.');
+      return;
+    }
+
+    const isSelf = resolvedSeatIndex === session.seatIndex;
+    const isHost = room.seats[session.seatIndex].isHost;
+    if (!isSelf && !isHost) {
+      this.sendError(ws, 'Only the host can change another seat avatar.');
+      return;
+    }
+
+    const seat = room.seats[resolvedSeatIndex];
+    if (seat.kind === 'empty') {
+      return;
+    }
+
+    seat.avatar = this.sanitizeAvatar(rawAvatar);
+    this.broadcastState(room);
+  }
+
+  private sanitizeAvatar(raw?: string): string | undefined {
+    if (!raw) return undefined;
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === 'none') return undefined;
+    if (/^preset:[a-z0-9-]{2,32}$/i.test(trimmed)) {
+      return trimmed;
+    }
+    if (
+      /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed) &&
+      trimmed.length <= 45_000
+    ) {
+      return trimmed;
+    }
+    return undefined;
   }
 
   private sanitizeName(name: string, fallback: string): string {

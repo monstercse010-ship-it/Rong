@@ -47,6 +47,7 @@ export interface SeatInfo {
   botDifficulty?: BotDifficulty;
   status: SeatStatus;
   name: string;
+  avatar?: string;
   connected: boolean;
   isHost: boolean;
   cardCount: number;
@@ -139,12 +140,19 @@ export type ClientMessage =
       roomName?: string;
       mode: GameMode;
       localHotseat?: boolean;
+      avatar?: string;
     }
   | {
       type: 'join_room';
       roomCode: string;
       playerName: string;
       reconnectToken?: string;
+      avatar?: string;
+    }
+  | {
+      type: 'set_avatar';
+      avatar: string;
+      seatIndex?: number;
     }
   | {
       type: 'reconnect_room';

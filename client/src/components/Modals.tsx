@@ -8,6 +8,11 @@ import type {
 } from '@rong/shared';
 import { SUIT_META } from './Card';
 import { getApiBaseUrl } from '../hooks/useGameSocket';
+import {
+  AvatarGraphic,
+  PRESET_AVATARS,
+  processAvatarFile,
+} from '../utils/avatars';
 
 interface AddBotDialogProps {
   open: boolean;
@@ -496,6 +501,148 @@ export function RulesDialog({ open, onClose }: RulesDialogProps) {
           <strong>-21</strong>).
         </li>
       </ul>
+    </dialog>
+  );
+}
+
+interface AvatarPickerDialogProps {
+  open: boolean;
+  title?: string;
+  currentAvatar?: string;
+  onSelectAvatar: (avatar: string) => void;
+  onClose: () => void;
+}
+
+export function AvatarPickerDialog({
+  open,
+  title = 'Choose Player Avatar',
+  currentAvatar,
+  onSelectAvatar,
+  onClose,
+}: AvatarPickerDialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadError(null);
+    setUploading(true);
+    try {
+      const dataUrl = await processAvatarFile(file);
+      onSelectAvatar(dataUrl);
+      onClose();
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : 'Could not load selected image.',
+      );
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="avatar-picker-title"
+      {...({ closedby: 'any' } as Record<string, string>)}
+      onClose={onClose}
+    >
+      <div className="dialog-header">
+        <h1 id="avatar-picker-title">{title}</h1>
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-label="Close avatar picker"
+          onClick={onClose}
+        >
+          Close
+        </button>
+      </div>
+
+      <div className="avatar-gallery-bar">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          data-testid="avatar-file-input"
+          className="visually-hidden"
+          onChange={handleFileChange}
+        />
+        <button
+          type="button"
+          className="btn btn-primary"
+          data-testid="avatar-gallery-btn"
+          disabled={uploading}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          {uploading ? 'Processing photo...' : 'Upload Photo from Gallery'}
+        </button>
+        <button
+          type="button"
+          className="btn btn-sm"
+          data-testid="avatar-reset-btn"
+          onClick={() => {
+            onSelectAvatar('');
+            onClose();
+          }}
+        >
+          Use Initials
+        </button>
+      </div>
+
+      {uploadError && (
+        <p role="alert" style={{ color: 'var(--danger)', fontSize: '0.86rem' }}>
+          {uploadError}
+        </p>
+      )}
+
+      <p style={{ margin: '0.75rem 0 0.5rem', color: 'var(--text-muted)', fontSize: '0.88rem' }}>
+        Or choose an avatar ({PRESET_AVATARS.length} presets):
+      </p>
+
+      <div className="avatar-preset-grid" role="group" aria-label="Preset avatars">
+        {PRESET_AVATARS.map((preset) => {
+          const isSelected = currentAvatar === preset.id;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              className={`avatar-preset-btn ${isSelected ? 'is-selected' : ''}`}
+              data-testid={`avatar-option-${preset.id}`}
+              aria-label={preset.label}
+              aria-pressed={isSelected}
+              title={preset.label}
+              onClick={() => {
+                onSelectAvatar(preset.id);
+                onClose();
+              }}
+            >
+              <span className="avatar-preset-thumb">
+                <AvatarGraphic
+                  avatar={preset.id}
+                  alt={preset.label}
+                  fallbackInitials="P"
+                />
+              </span>
+              <span className="avatar-preset-name">{preset.label}</span>
+            </button>
+          );
+        })}
+      </div>
     </dialog>
   );
 }
