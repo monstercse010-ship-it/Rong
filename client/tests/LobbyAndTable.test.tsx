@@ -461,6 +461,7 @@ describe('buildWebSocketUrl and reconnect backoff', () => {
     rerender(<LobbyScreen status="connected" {...baseProps} />);
     expect(screen.getByTestId('connection-status-pill')).toHaveTextContent('● Online');
     expect(screen.getByRole('button', { name: 'Create Room' })).toBeEnabled();
+    expect(screen.getByTestId('app-logo')).toHaveAttribute('src', '/logo.jpg');
   });
 });
 

@@ -130,17 +130,25 @@ export function LobbyScreen({
       <main className="lobby-page">
         <section className="lobby-card" aria-labelledby="room-lobby-title">
           <div className="lobby-hero">
-            <div>
-              <h1 id="room-lobby-title" className="lobby-title">
-                {roomView.roomName} #{roomView.roomCode}
-              </h1>
-              <p className="lobby-subtitle">
-                {roomView.mode} Players (
-                {roomView.mode === 6
-                  ? 'Seats 1,3,5 Team A · Seats 2,4,6 Team B'
-                  : 'Seats 1,3 Team A · Seats 2,4 Team B'}
-                )
-              </p>
+            <div className="lobby-brand-row">
+              <img
+                src="/logo.jpg"
+                alt="Rong app logo"
+                className="app-logo-badge"
+                data-testid="app-logo"
+              />
+              <div>
+                <h1 id="room-lobby-title" className="lobby-title">
+                  {roomView.roomName} #{roomView.roomCode}
+                </h1>
+                <p className="lobby-subtitle">
+                  {roomView.mode} Players (
+                  {roomView.mode === 6
+                    ? 'Seats 1,3,5 Team A · Seats 2,4,6 Team B'
+                    : 'Seats 1,3 Team A · Seats 2,4 Team B'}
+                  )
+                </p>
+              </div>
             </div>
             <div
               style={{
@@ -365,13 +373,21 @@ export function LobbyScreen({
     <main className="lobby-page">
       <section className="lobby-card" aria-labelledby="welcome-title">
         <div className="lobby-hero">
-          <div>
-            <h1 id="welcome-title" className="lobby-title">
-              Rong — Trick-Taking Card Game
-            </h1>
-            <p className="lobby-subtitle">
-              Bidding (5–9), Trump Selection, Joker Rules &amp; +21 / -21 Match
-            </p>
+          <div className="lobby-brand-row">
+            <img
+              src="/logo.jpg"
+              alt="Rong app logo"
+              className="app-logo-badge app-logo-lg"
+              data-testid="app-logo"
+            />
+            <div>
+              <h1 id="welcome-title" className="lobby-title">
+                Rong — Trick-Taking Card Game
+              </h1>
+              <p className="lobby-subtitle">
+                Bidding (5–9), Trump Selection, Joker Rules &amp; +21 / -21 Match
+              </p>
+            </div>
           </div>
           <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center', flexWrap: 'wrap' }}>
             <span className="hud-pill" data-testid="connection-status-pill">
