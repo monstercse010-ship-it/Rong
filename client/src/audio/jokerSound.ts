@@ -6,6 +6,9 @@ type AudioCtxCtor = typeof AudioContext;
 
 let sharedCtx: AudioContext | null = null;
 let sharedAudioEl: HTMLAudioElement | null = null;
+let decodedJokerBuffer: AudioBuffer | null = null;
+let decodePromise: Promise<AudioBuffer | null> | null = null;
+let activeBufferSource: AudioBufferSourceNode | null = null;
 let activeMasterGain: GainNode | null = null;
 let activeOscillators: OscillatorNode[] = [];
 let activeStopTimer: ReturnType<typeof setTimeout> | null = null;
@@ -55,9 +58,35 @@ function getOrCreateAudioElement(): HTMLAudioElement | null {
   return sharedAudioEl;
 }
 
+function preloadAndDecodeJokerBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
+  if (decodedJokerBuffer) {
+    return Promise.resolve(decodedJokerBuffer);
+  }
+  if (decodePromise) {
+    return decodePromise;
+  }
+  if (typeof fetch !== 'function' || typeof ctx.decodeAudioData !== 'function') {
+    return Promise.resolve(null);
+  }
+
+  decodePromise = fetch(JOKER_SOUND_URL)
+    .then((res) => (res.ok ? res.arrayBuffer() : Promise.reject(new Error(`HTTP ${res.status}`))))
+    .then((arrayBuf) => ctx.decodeAudioData(arrayBuf))
+    .then((audioBuf) => {
+      decodedJokerBuffer = audioBuf;
+      return audioBuf;
+    })
+    .catch(() => {
+      decodePromise = null;
+      return null;
+    });
+
+  return decodePromise;
+}
+
 /**
- * Unlock audio playback on the user's first tap/interaction.
- * Preloads the Joker sound effect (/audio/joker.mp4) and resumes the fallback AudioContext.
+ * Unlock audio playback on the user's first tap/interaction anywhere in the app.
+ * Resumes the shared AudioContext and pre-decodes /audio/joker.mp4 for mobile & bot turns.
  */
 export function unlockJokerAudio(): void {
   const audio = getOrCreateAudioElement();
@@ -71,6 +100,7 @@ export function unlockJokerAudio(): void {
 
   const ctx = getOrCreateAudioContext();
   if (!ctx) return;
+
   if (ctx.state === 'suspended') {
     try {
       void ctx.resume().catch(() => {
@@ -80,6 +110,8 @@ export function unlockJokerAudio(): void {
       // Silently ignore errors when resuming AudioContext.
     }
   }
+
+  void preloadAndDecodeJokerBuffer(ctx);
 }
 
 /**
@@ -90,6 +122,20 @@ export function stopJokerSound(): void {
   if (activeStopTimer !== null) {
     clearTimeout(activeStopTimer);
     activeStopTimer = null;
+  }
+
+  if (activeBufferSource) {
+    try {
+      activeBufferSource.stop();
+    } catch {
+      // Ignore already-stopped buffer source.
+    }
+    try {
+      activeBufferSource.disconnect();
+    } catch {
+      // Ignore disconnect errors.
+    }
+    activeBufferSource = null;
   }
 
   if (sharedAudioEl) {
@@ -122,6 +168,41 @@ export function stopJokerSound(): void {
       // Ignore disconnect errors.
     }
     activeMasterGain = null;
+  }
+}
+
+function playDecodedBuffer(
+  ctx: AudioContext,
+  buffer: AudioBuffer,
+  token: number,
+): boolean {
+  if (token !== playbackToken || typeof ctx.createBufferSource !== 'function') {
+    return false;
+  }
+  try {
+    const startTime = ctx.currentTime;
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.95, startTime);
+    gain.gain.setValueAtTime(0.95, startTime + Math.max(0, JOKER_SOUND_DURATION_SEC - 0.15));
+    gain.gain.linearRampToValueAtTime(0.0001, startTime + JOKER_SOUND_DURATION_SEC);
+
+    source.connect(gain);
+    gain.connect(ctx.destination);
+
+    source.start(startTime, 0, Math.min(buffer.duration || JOKER_SOUND_DURATION_SEC, JOKER_SOUND_DURATION_SEC));
+    activeBufferSource = source;
+    activeMasterGain = gain;
+    activeStopTimer = setTimeout(() => {
+      if (token === playbackToken) {
+        stopJokerSound();
+      }
+    }, JOKER_SOUND_DURATION_MS);
+    return true;
+  } catch {
+    return false;
   }
 }
 
@@ -203,7 +284,8 @@ function playSynthesizedJokerFallback(token: number): void {
 
 /**
  * Play the 4.0-second Joker sound effect (/audio/joker.mp4), restarting from t=0 on overlap.
- * Falls back cleanly to Web Audio synthesis if media playback is unsupported or blocked.
+ * Prefers pre-decoded Web Audio buffer (reliable across mobile/bot turns), then <audio>,
+ * then Web Audio synthesis fallback.
  */
 export function playJokerSound(muted = false): void {
   stopJokerSound();
@@ -212,6 +294,18 @@ export function playJokerSound(muted = false): void {
   }
 
   const currentToken = playbackToken;
+  const ctx = getOrCreateAudioContext();
+  if (ctx) {
+    if (ctx.state === 'suspended') {
+      try {
+        void ctx.resume().catch(() => {});
+      } catch {}
+    }
+    if (decodedJokerBuffer && playDecodedBuffer(ctx, decodedJokerBuffer, currentToken)) {
+      return;
+    }
+  }
+
   const audio = getOrCreateAudioElement();
   if (audio) {
     try {
@@ -224,15 +318,33 @@ export function playJokerSound(muted = false): void {
           }
         }, JOKER_SOUND_DURATION_MS);
         void playPromise.catch(() => {
-          if (currentToken === playbackToken) {
+          if (currentToken !== playbackToken) return;
+          if (ctx) {
+            void preloadAndDecodeJokerBuffer(ctx).then((buf) => {
+              if (currentToken !== playbackToken) return;
+              if (!buf || !playDecodedBuffer(ctx, buf, currentToken)) {
+                playSynthesizedJokerFallback(currentToken);
+              }
+            });
+          } else {
             playSynthesizedJokerFallback(currentToken);
           }
         });
         return;
       }
     } catch {
-      // JSDOM or blocked media element falls through to Web Audio fallback.
+      // JSDOM or blocked media element falls through to buffer/Web Audio fallback.
     }
+  }
+
+  if (ctx && typeof ctx.decodeAudioData === 'function' && typeof fetch === 'function') {
+    void preloadAndDecodeJokerBuffer(ctx).then((buf) => {
+      if (currentToken !== playbackToken) return;
+      if (!buf || !playDecodedBuffer(ctx, buf, currentToken)) {
+        playSynthesizedJokerFallback(currentToken);
+      }
+    });
+    return;
   }
 
   playSynthesizedJokerFallback(currentToken);
@@ -242,4 +354,6 @@ export function resetJokerAudioForTests(): void {
   stopJokerSound();
   sharedCtx = null;
   sharedAudioEl = null;
+  decodedJokerBuffer = null;
+  decodePromise = null;
 }

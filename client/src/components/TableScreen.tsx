@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   SUITS,
   determineTrickWinner,
@@ -14,7 +14,12 @@ import {
   stopJokerSound,
   unlockJokerAudio,
 } from '../audio/jokerSound';
-import { Card, SUIT_META } from './Card';
+import {
+  DEFAULT_DEAL_CONFIG,
+  buildDealSequence,
+  type DealAnimationConfig,
+} from '../utils/dealing';
+import { Card, CardBack, SUIT_META } from './Card';
 
 export type TableSlot =
   | 'bottom-center'
@@ -191,8 +196,95 @@ function formatStatusLine(room: RoomView, mySeatIndex: number): string {
   return room.statusMessage;
 }
 
+function getDealArcGeometry(
+  slot: TableSlot,
+  roundCardIndex: number,
+  arenaWidth: number,
+  arenaHeight: number,
+): {
+  midX: number;
+  midY: number;
+  endX: number;
+  endY: number;
+  midRot: number;
+  endRot: number;
+} {
+  const originX = arenaWidth * 0.5;
+  const originY = arenaHeight * 0.3;
+
+  let targetX = arenaWidth * 0.5;
+  let targetY = arenaHeight * 0.11;
+  let curveX = 24;
+  let curveY = -16;
+  let midRot = 12;
+  let endRot = 0;
+
+  switch (slot) {
+    case 'top-center':
+      targetX = arenaWidth * 0.5;
+      targetY = arenaHeight * 0.11;
+      curveX = roundCardIndex % 2 === 0 ? 28 : -24;
+      curveY = -18;
+      midRot = -14;
+      endRot = -4;
+      break;
+    case 'upper-right':
+      targetX = arenaWidth * 0.88;
+      targetY = arenaHeight * 0.28;
+      curveX = 16;
+      curveY = -36;
+      midRot = -16;
+      endRot = 14;
+      break;
+    case 'lower-right':
+      targetX = arenaWidth * 0.88;
+      targetY = arenaHeight * 0.68;
+      curveX = 28;
+      curveY = -20;
+      midRot = -12;
+      endRot = 18;
+      break;
+    case 'bottom-center':
+      targetX = arenaWidth * 0.5 + (roundCardIndex - 4) * 14;
+      targetY = arenaHeight + 36;
+      curveX = roundCardIndex % 2 === 0 ? -28 : 26;
+      curveY = 12;
+      midRot = roundCardIndex % 2 === 0 ? -15 : 15;
+      endRot = (roundCardIndex - 4) * 2.2;
+      break;
+    case 'lower-left':
+      targetX = arenaWidth * 0.12;
+      targetY = arenaHeight * 0.68;
+      curveX = -28;
+      curveY = -20;
+      midRot = 12;
+      endRot = -18;
+      break;
+    case 'upper-left':
+      targetX = arenaWidth * 0.12;
+      targetY = arenaHeight * 0.28;
+      curveX = -16;
+      curveY = -36;
+      midRot = 16;
+      endRot = -14;
+      break;
+  }
+
+  const endX = targetX - originX;
+  const endY = targetY - originY;
+  return {
+    midX: endX * 0.54 + curveX,
+    midY: endY * 0.5 + curveY,
+    endX,
+    endY,
+    midRot,
+    endRot,
+  };
+}
+
 interface TableScreenProps {
   room: RoomView;
+  dealConfig?: Partial<DealAnimationConfig>;
   onPlaceBid: (bid: number | 'skip') => void;
   onSelectTrump: (suit: Suit) => void;
   onPlayCard: (cardId: string) => void;
@@ -203,6 +295,7 @@ interface TableScreenProps {
 
 export function TableScreen({
   room,
+  dealConfig,
   onPlaceBid,
   onSelectTrump,
   onPlayCard,
@@ -213,11 +306,164 @@ export function TableScreen({
   const isMobile = useIsMobile();
   const { secondsLeft, pct } = useCountdown(room.turnDeadline);
 
+  const resolvedDealConfig: DealAnimationConfig = {
+    cardIntervalMs: dealConfig?.cardIntervalMs ?? DEFAULT_DEAL_CONFIG.cardIntervalMs,
+    flightDurationMs:
+      dealConfig?.flightDurationMs ?? DEFAULT_DEAL_CONFIG.flightDurationMs,
+    enabled: dealConfig?.enabled ?? DEFAULT_DEAL_CONFIG.enabled,
+  };
+
   const mySeatIndex = room.mySeatIndex ?? 0;
   const mySeat = room.seats[mySeatIndex];
   const myTeam = mySeat?.team ?? 0;
   const oppTeam = myTeam === 0 ? 1 : 0;
   const isMyTurn = room.currentTurnSeatIndex === mySeatIndex;
+
+  const arenaRef = useRef<HTMLDivElement | null>(null);
+  const [arenaSize, setArenaSize] = useState<{ width: number; height: number }>({
+    width: isMobile ? 360 : 600,
+    height: 430,
+  });
+
+  useEffect(() => {
+    const el = arenaRef.current;
+    if (!el) return;
+    const updateSize = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setArenaSize({ width: rect.width, height: rect.height });
+      }
+    };
+    updateSize();
+    if (typeof ResizeObserver === 'function') {
+      const obs = new ResizeObserver(updateSize);
+      obs.observe(el);
+      return () => obs.disconnect();
+    }
+    window.addEventListener('resize', updateSize);
+    return () => window.removeEventListener('resize', updateSize);
+  }, []);
+
+  const myHandSig = room.myHand.map((c) => c.id).join(',');
+  const shouldAnimateDeal =
+    resolvedDealConfig.enabled && resolvedDealConfig.cardIntervalMs > 0;
+  const isFreshRoundDeal =
+    room.phase === 'bidding' &&
+    room.bidHistory.length === 0 &&
+    room.highestBid === null &&
+    room.trickNumber === 0 &&
+    room.myHand.length > 0;
+  const dealRoundKey = `${room.roomCode}:${room.roundNumber}:${myHandSig}`;
+
+  const dealSequence = useMemo(
+    () =>
+      buildDealSequence(
+        room.mode,
+        mySeatIndex,
+        room.myHand.length > 0 ? room.myHand.length : room.mode === 6 ? 9 : 13,
+      ),
+    [room.mode, mySeatIndex, room.myHand.length],
+  );
+  const totalDeckCards = dealSequence.length;
+
+  const [dealProgress, setDealProgress] = useState<{
+    roundKey: string;
+    dispatched: number;
+    settled: number;
+    done: boolean;
+  }>(() => ({
+    roundKey: isFreshRoundDeal && shouldAnimateDeal ? dealRoundKey : '',
+    dispatched: 0,
+    settled: 0,
+    done: !(isFreshRoundDeal && shouldAnimateDeal),
+  }));
+
+  useEffect(() => {
+    if (!isFreshRoundDeal || !shouldAnimateDeal || totalDeckCards === 0) {
+      setDealProgress({
+        roundKey: dealRoundKey,
+        dispatched: totalDeckCards,
+        settled: totalDeckCards,
+        done: true,
+      });
+      return;
+    }
+
+    setDealProgress({
+      roundKey: dealRoundKey,
+      dispatched: 0,
+      settled: 0,
+      done: false,
+    });
+
+    const timers: Array<ReturnType<typeof setTimeout>> = [];
+    for (let i = 0; i < totalDeckCards; i += 1) {
+      const launchTimer = setTimeout(() => {
+        setDealProgress((prev) =>
+          prev.roundKey === dealRoundKey
+            ? { ...prev, dispatched: Math.max(prev.dispatched, i + 1) }
+            : prev,
+        );
+      }, i * resolvedDealConfig.cardIntervalMs);
+
+      const landTimer = setTimeout(() => {
+        setDealProgress((prev) => {
+          if (prev.roundKey !== dealRoundKey) return prev;
+          const settled = Math.max(prev.settled, i + 1);
+          return {
+            ...prev,
+            settled,
+            done: settled >= totalDeckCards,
+          };
+        });
+      }, i * resolvedDealConfig.cardIntervalMs + resolvedDealConfig.flightDurationMs);
+
+      timers.push(launchTimer, landTimer);
+    }
+
+    return () => {
+      for (const timer of timers) {
+        clearTimeout(timer);
+      }
+    };
+  }, [
+    dealRoundKey,
+    isFreshRoundDeal,
+    shouldAnimateDeal,
+    totalDeckCards,
+    resolvedDealConfig.cardIntervalMs,
+    resolvedDealConfig.flightDurationMs,
+  ]);
+
+  const isDealing =
+    isFreshRoundDeal &&
+    shouldAnimateDeal &&
+    (!dealProgress.done || dealProgress.roundKey !== dealRoundKey);
+
+  const effectiveDispatched =
+    dealProgress.roundKey === dealRoundKey ? dealProgress.dispatched : 0;
+  const effectiveSettled =
+    dealProgress.roundKey === dealRoundKey ? dealProgress.settled : 0;
+
+  const remainingDeckCards = isDealing
+    ? Math.max(0, totalDeckCards - effectiveDispatched)
+    : 0;
+  const activeDealingCards = isDealing
+    ? dealSequence.slice(effectiveSettled, effectiveDispatched)
+    : [];
+
+  const dealtCountsBySeat = useMemo(() => {
+    const counts = new Array<number>(room.mode).fill(0);
+    if (!isDealing) return counts;
+    for (let i = 0; i < effectiveSettled && i < dealSequence.length; i += 1) {
+      counts[dealSequence[i].seatIndex] += 1;
+    }
+    return counts;
+  }, [isDealing, effectiveSettled, dealSequence, room.mode]);
+
+  const visibleMyHand = isDealing
+    ? room.myHand.slice(0, dealtCountsBySeat[mySeatIndex] ?? 0)
+    : room.myHand;
 
   const validBids = getValidBids(room.highestBid);
   const [selectedBid, setSelectedBid] = useState<number | null>(
@@ -233,18 +479,41 @@ export function TableScreen({
     eventId: room.lastJokerEventId ?? 0,
   });
 
-  // Create/resume the AudioContext on the player's first interaction.
+  const displayedTrick =
+    room.phase === 'trick_resolution' && room.lastTrick
+      ? room.lastTrick.cards
+      : room.currentTrick;
+
+  const trickJokerKeys = displayedTrick
+    .filter((play) => play.card.kind === 'joker')
+    .map(
+      (play) =>
+        `${room.roomCode}:${room.roundNumber}:${room.trickNumber}:${play.seatIndex}:${play.card.id}`,
+    );
+
+  const seenTrickJokersRef = useRef<{
+    roomCode: string;
+    keys: Set<string>;
+  }>({
+    roomCode: room.roomCode,
+    keys: new Set(trickJokerKeys),
+  });
+
+  // Create/resume AudioContext & pre-decode /audio/joker.mp4 on the player's first interaction.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleFirstGesture = () => {
       unlockJokerAudio();
       window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('touchstart', handleFirstGesture);
       window.removeEventListener('keydown', handleFirstGesture);
     };
     window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
+    window.addEventListener('touchstart', handleFirstGesture, { passive: true });
     window.addEventListener('keydown', handleFirstGesture);
     return () => {
       window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('touchstart', handleFirstGesture);
       window.removeEventListener('keydown', handleFirstGesture);
     };
   }, []);
@@ -262,6 +531,31 @@ export function TableScreen({
     }
   }, [room.roomCode, room.lastJokerEventId]);
 
+  // Fallback detector when connected to a server without lastJokerEventId: play once per newly seen Joker play.
+  const trickJokerKeySig = trickJokerKeys.join('|');
+  useEffect(() => {
+    if (room.lastJokerEventId !== undefined) {
+      return;
+    }
+    if (seenTrickJokersRef.current.roomCode !== room.roomCode) {
+      seenTrickJokersRef.current = {
+        roomCode: room.roomCode,
+        keys: new Set(trickJokerKeys),
+      };
+      return;
+    }
+    let hasNewJoker = false;
+    for (const key of trickJokerKeys) {
+      if (!seenTrickJokersRef.current.keys.has(key)) {
+        seenTrickJokersRef.current.keys.add(key);
+        hasNewJoker = true;
+      }
+    }
+    if (hasNewJoker) {
+      playJokerSound(soundMutedRef.current);
+    }
+  }, [room.roomCode, room.lastJokerEventId, trickJokerKeySig]);
+
   useEffect(() => {
     if (!isMyTurn || room.phase !== 'bidding') {
       setSelectedBid(null);
@@ -278,11 +572,6 @@ export function TableScreen({
   // Clockwise seats starting with mySeatIndex (You) at bottom centre
   const seatOffsets = Array.from({ length: room.mode }, (_, offset) => offset);
 
-  const displayedTrick =
-    room.phase === 'trick_resolution' && room.lastTrick
-      ? room.lastTrick.cards
-      : room.currentTrick;
-
   let currentWinningSeat: number | null = null;
   if (displayedTrick.length > 0 && room.trumpSuit) {
     const isLast = room.trickNumber === room.totalTricks;
@@ -290,13 +579,15 @@ export function TableScreen({
     currentWinningSeat = evalRes.isVoid ? null : evalRes.winnerSeatIndex;
   }
 
-  const isPlayingTurn = room.phase === 'playing' && isMyTurn;
+  const isPlayingTurn = !isDealing && room.phase === 'playing' && isMyTurn;
   const legalMoves = isPlayingTurn
-    ? getLegalMoves(room.myHand, room.currentTrick)
+    ? getLegalMoves(visibleMyHand, room.currentTrick)
     : [];
   const legalSet = new Set(legalMoves.map((c) => c.id));
 
-  const statusLineText = formatStatusLine(room, mySeatIndex);
+  const statusLineText = isDealing
+    ? `Dealing cards... (${Math.min(effectiveSettled, totalDeckCards)}/${totalDeckCards})`
+    : formatStatusLine(room, mySeatIndex);
 
   const radius = 21;
   const circumference = 2 * Math.PI * radius;
@@ -445,7 +736,7 @@ export function TableScreen({
       </header>
 
       <main className="table-stage-wrap" aria-label="Card table">
-        <div className="felt-oval-arena">
+        <div className="felt-oval-arena" ref={arenaRef}>
           <div className="felt-oval-surface" aria-hidden="true">
             <svg
               className="felt-neon-rim-svg"
@@ -518,14 +809,15 @@ export function TableScreen({
             const seat = room.seats[(mySeatIndex + offset) % room.mode];
             const isMe = seat.seatIndex === mySeatIndex;
             const slot = getTableSlot(offset, room.mode);
-            const active = room.currentTurnSeatIndex === seat.seatIndex;
+            const active = !isDealing && room.currentTurnSeatIndex === seat.seatIndex;
             const isBidder =
               room.highestBid !== null &&
               room.highestBidderSeatIndex === seat.seatIndex;
             const displayName = isMe ? 'You' : seat.name;
             const initial = displayName.trim().charAt(0).toUpperCase() || 'P';
-            const cardCount =
-              isMe && room.myHand.length > 0
+            const cardCount = isDealing
+              ? (dealtCountsBySeat[seat.seatIndex] ?? 0)
+              : isMe && room.myHand.length > 0
                 ? room.myHand.length
                 : seat.cardCount;
 
@@ -665,6 +957,80 @@ export function TableScreen({
               <span className="trick-num team-1">{room.teamTricks[1]}</span>
             </span>
           </div>
+
+          {/* Center Stacked Deck + Flying Cards during active dealing sequence */}
+          {isDealing && remainingDeckCards > 0 && (() => {
+            const deckLayers = Math.max(
+              1,
+              Math.min(8, Math.ceil((remainingDeckCards / Math.max(1, totalDeckCards)) * 8)),
+            );
+            return (
+              <div
+                className="dealing-deck-stack"
+                data-testid="dealing-deck-stack"
+                data-remaining={remainingDeckCards}
+                aria-label={`${remainingDeckCards} cards remaining in deck`}
+              >
+                {Array.from({ length: deckLayers }, (_, layerIdx) => {
+                  const offsetPx = (deckLayers - 1 - layerIdx) * 1.8;
+                  return (
+                    <div
+                      key={layerIdx}
+                      className="deck-layer-card"
+                      style={{
+                        transform: `translate(${offsetPx * 0.5}px, ${-offsetPx}px)`,
+                      }}
+                    >
+                      {layerIdx === deckLayers - 1 ? (
+                        <CardBack size={isMobile ? 52 : 64} />
+                      ) : (
+                        <div className="deck-edge-slice" />
+                      )}
+                    </div>
+                  );
+                })}
+                <span className="deck-remaining-pill" data-testid="deck-remaining-count">
+                  {remainingDeckCards}
+                </span>
+              </div>
+            );
+          })()}
+
+          {isDealing && activeDealingCards.length > 0 && (
+            <div className="dealing-flight-layer" aria-hidden="true">
+              {activeDealingCards.map((step) => {
+                const slot = getTableSlot(step.offsetFromMe, room.mode);
+                const arc = getDealArcGeometry(
+                  slot,
+                  step.roundCardIndex,
+                  arenaSize.width,
+                  arenaSize.height,
+                );
+                const flightStyle = {
+                  '--deal-mid-x': `${arc.midX.toFixed(1)}px`,
+                  '--deal-mid-y': `${arc.midY.toFixed(1)}px`,
+                  '--deal-end-x': `${arc.endX.toFixed(1)}px`,
+                  '--deal-end-y': `${arc.endY.toFixed(1)}px`,
+                  '--deal-mid-rot': `${arc.midRot}deg`,
+                  '--deal-end-rot': `${arc.endRot}deg`,
+                  '--deal-flight-ms': `${resolvedDealConfig.flightDurationMs}ms`,
+                } as CSSProperties;
+
+                return (
+                  <div
+                    key={`deal-step-${step.stepIndex}`}
+                    data-testid={`dealing-card-${step.stepIndex}`}
+                    data-target-seat={step.seatIndex + 1}
+                    data-target-slot={slot}
+                    className="dealing-flight-card"
+                    style={flightStyle}
+                  >
+                    <CardBack size={isMobile ? 42 : 52} />
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </main>
 
@@ -675,12 +1041,12 @@ export function TableScreen({
           aria-live="polite"
         >
           {statusLineText}
-          {isMyTurn && room.turnDeadline ? ` (${secondsLeft}s)` : ''}
+          {!isDealing && isMyTurn && room.turnDeadline ? ` (${secondsLeft}s)` : ''}
         </p>
       </div>
 
       <section className="hand-dock" aria-label="Your hand">
-        {room.phase === 'bidding' && isMyTurn && (
+        {!isDealing && room.phase === 'bidding' && isMyTurn && (
           <div
             className="table-action-bar"
             role="region"
@@ -714,7 +1080,7 @@ export function TableScreen({
                 aria-label={selectedBid !== null ? `Bid ${selectedBid}` : 'Bid'}
                 disabled={selectedBid === null}
                 onClick={() => {
-                  if (selectedBid !== null) {
+                  if (!isDealing && selectedBid !== null) {
                     onPlaceBid(selectedBid);
                   }
                 }}
@@ -724,7 +1090,11 @@ export function TableScreen({
               <button
                 type="button"
                 className="btn"
-                onClick={() => onPlaceBid('skip')}
+                onClick={() => {
+                  if (!isDealing) {
+                    onPlaceBid('skip');
+                  }
+                }}
               >
                 Pass
               </button>
@@ -732,7 +1102,7 @@ export function TableScreen({
           </div>
         )}
 
-        {room.phase === 'trump_selection' && isMyTurn && (
+        {!isDealing && room.phase === 'trump_selection' && isMyTurn && (
           <div
             className="table-action-bar"
             role="region"
@@ -762,12 +1132,12 @@ export function TableScreen({
 
         <div
           key={`hand-rd-${room.roundNumber}`}
-          className={`hand-cards-fan hand-deal-anim ${isPlayingTurn ? 'is-my-play-turn' : ''}`}
+          className={`hand-cards-fan ${isDealing ? 'is-dealing-hand' : 'hand-deal-anim'} ${isPlayingTurn ? 'is-my-play-turn' : ''}`}
         >
-          {room.myHand.map((card, idx) => {
+          {visibleMyHand.map((card, idx) => {
             const isLegal = isPlayingTurn && legalSet.has(card.id);
             const isDisabled = !isPlayingTurn || !isLegal;
-            const mid = (room.myHand.length - 1) / 2;
+            const mid = (visibleMyHand.length - 1) / 2;
             const offsetFromMid = idx - mid;
             const angle = offsetFromMid * (isMobile ? 2.4 : 1.6);
             const arcY = Math.pow(Math.abs(offsetFromMid), 1.6) * (isMobile ? 1.2 : 0.9);
@@ -779,7 +1149,12 @@ export function TableScreen({
                 interactive
                 playable={isLegal}
                 disabled={isDisabled}
-                className={card.kind === 'joker' ? 'is-joker-card' : undefined}
+                className={[
+                  card.kind === 'joker' ? 'is-joker-card' : '',
+                  isDealing ? 'dealt-card-arrive' : '',
+                ]
+                  .filter(Boolean)
+                  .join(' ')}
                 isTrump={
                   card.kind === 'standard' && card.suit === room.trumpSuit
                 }
@@ -787,7 +1162,7 @@ export function TableScreen({
                   transform: `translateY(${arcY.toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`,
                 }}
                 onClick={() => {
-                  if (isLegal) {
+                  if (!isDealing && isLegal) {
                     onPlayCard(card.id);
                   }
                 }}

@@ -1730,12 +1730,127 @@ dialog::backdrop {
   animation: dealHandIn 260ms ease-out;
 }
 
+/* ==========================================================================
+   Card Dealing Animation (Center Deck -> Clockwise Seats & Hand)
+   ========================================================================== */
+.dealing-deck-stack {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 29%;
+  z-index: 9;
+  inline-size: 64px;
+  block-size: 88px;
+  transform: translate(-50%, -50%) perspective(420px) rotateX(24deg) rotateZ(-18deg);
+  pointer-events: none;
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 14px rgba(168, 85, 247, 0.38));
+}
+
+.table-page.is-mobile .dealing-deck-stack {
+  inline-size: 52px;
+  block-size: 72px;
+}
+
+.deck-layer-card {
+  position: absolute;
+  inset: 0;
+  transition: transform 120ms ease-out;
+}
+
+.deck-edge-slice {
+  inline-size: 100%;
+  aspect-ratio: 5 / 7;
+  border-radius: 6px;
+  background: linear-gradient(135deg, #f8fafc 0%, #cbd5e1 100%);
+  border: 1px solid #94a3b8;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
+}
+
+.deck-remaining-pill {
+  position: absolute;
+  inset-block-end: -14px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%) rotateZ(18deg);
+  font-size: 0.7rem;
+  font-weight: 800;
+  color: #fde68a;
+  background: rgba(16, 11, 36, 0.92);
+  border: 1px solid rgba(245, 185, 66, 0.5);
+  border-radius: 999px;
+  padding: 0.06rem 0.44rem;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
+}
+
+.dealing-flight-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 12;
+  pointer-events: none;
+  overflow: visible;
+}
+
+@keyframes dealCardArc {
+  0% {
+    opacity: 0.98;
+    transform: translate(-50%, -50%) translate3d(0px, -4px, 0) scale(1.06) rotate(-14deg);
+  }
+  20% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(calc(var(--deal-mid-x) * 0.34), calc(var(--deal-mid-y) * 0.34 - 16px), 0) scale(1.1) rotate(var(--deal-mid-rot));
+  }
+  60% {
+    opacity: 1;
+    transform: translate(-50%, -50%) translate3d(var(--deal-mid-x), var(--deal-mid-y), 0) scale(0.92) rotate(var(--deal-mid-rot));
+  }
+  100% {
+    opacity: 0.12;
+    transform: translate(-50%, -50%) translate3d(var(--deal-end-x), var(--deal-end-y), 0) scale(0.62) rotate(var(--deal-end-rot));
+  }
+}
+
+.dealing-flight-card {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-start: 30%;
+  will-change: transform, opacity;
+  animation: dealCardArc var(--deal-flight-ms, 360ms) cubic-bezier(0.22, 0.72, 0.34, 1) forwards;
+  filter: drop-shadow(0 0 12px rgba(217, 70, 239, 0.5)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
+}
+
+.dealing-flight-card::after {
+  content: '';
+  position: absolute;
+  inset: 2px;
+  border-radius: 6px;
+  background: radial-gradient(circle, rgba(232, 121, 249, 0.35) 0%, rgba(56, 189, 248, 0.18) 60%, transparent 100%);
+  transform: translate3d(calc(var(--deal-mid-x) * -0.06), calc(var(--deal-mid-y) * -0.06), 0) scale(0.94);
+  filter: blur(4px);
+  z-index: -1;
+  pointer-events: none;
+}
+
+@keyframes dealCardArrive {
+  0% {
+    opacity: 0;
+    margin-block-start: -10px;
+  }
+  100% {
+    opacity: 1;
+    margin-block-start: 0;
+  }
+}
+
+.hand-cards-fan .dealt-card-arrive {
+  animation: dealCardArrive 160ms ease-out;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .playing-card,
   .btn,
   .turn-ring-progress,
   .timer-ring-progress,
   .hand-deal-anim,
+  .dealing-flight-card,
+  .hand-cards-fan .dealt-card-arrive,
   .played-trick-card.is-last-played .played-card-frame,
   .hand-cards-fan .rong-card-shell.is-joker-card,
   .played-trick-card.is-joker-card .played-card-frame {

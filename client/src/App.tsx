@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGameSocket } from './hooks/useGameSocket';
+import { unlockJokerAudio } from './audio/jokerSound';
 import { LobbyScreen } from './components/LobbyScreen';
 import { TableScreen } from './components/TableScreen';
 import {
@@ -31,6 +32,25 @@ export function App() {
 
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+
+  // Unlock & pre-decode /audio/joker.mp4 on the user's very first tap in Lobby or Table.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleUnlock = () => {
+      unlockJokerAudio();
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('touchstart', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+    window.addEventListener('pointerdown', handleUnlock, { passive: true });
+    window.addEventListener('touchstart', handleUnlock, { passive: true });
+    window.addEventListener('keydown', handleUnlock);
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('touchstart', handleUnlock);
+      window.removeEventListener('keydown', handleUnlock);
+    };
+  }, []);
 
   const isInActiveTable = roomView !== null && roomView.phase !== 'lobby';
   const mySeat =

@@ -2,11 +2,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import {
   BID_TURN_MS,
   PLAY_TURN_MS,
   TRUMP_SELECTION_MS,
+  createDeck,
   type RoomView,
   type SeatInfo,
 } from '@rong/shared';
@@ -23,6 +24,7 @@ import {
   stopJokerSound,
   unlockJokerAudio,
 } from '../src/audio/jokerSound';
+import { buildDealSequence } from '../src/utils/dealing';
 
 function makeLobbySeats(): SeatInfo[] {
   return [
@@ -1113,5 +1115,120 @@ describe('Joker Web Audio sound (4s) and TableScreen playback rules', () => {
       'is-joker-card',
     );
     expect(screen.getByTestId('played-card-seat-2')).toHaveClass('is-joker-card');
+  });
+});
+
+describe('Card Dealing Animation (Clockwise, Shrinking Deck, Bidding Lock)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('builds exact clockwise dealing order (Bot 4 -> Bot 5 -> Bot 6 -> You -> Bot 2 -> Bot 3) dealing each card once', () => {
+    const seq = buildDealSequence(6, 0, 9);
+    expect(seq).toHaveLength(54);
+
+    // First 6 cards go clockwise starting at Bot 4 (seatIndex 3)
+    expect(seq.slice(0, 6).map((s) => s.seatIndex + 1)).toEqual([4, 5, 6, 1, 2, 3]);
+
+    // Every seat receives exactly 9 unique cards (indices 0..8)
+    for (let seat = 0; seat < 6; seat += 1) {
+      const seatSteps = seq.filter((s) => s.seatIndex === seat);
+      expect(seatSteps).toHaveLength(9);
+      expect(seatSteps.map((s) => s.cardIndexInSeatHand)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+    }
+  });
+
+  it('deals 54 real cards one by one from center deck, locks bidding during deal, and activates bidding after completion', () => {
+    vi.useFakeTimers();
+    const fullDeck = createDeck(6);
+    const myNineCards = fullDeck.slice(0, 9);
+
+    const seats: SeatInfo[] = Array.from({ length: 6 }, (_, i) => ({
+      seatIndex: i,
+      team: (i % 2 === 0 ? 0 : 1) as 0 | 1,
+      kind: i === 0 ? 'human' : 'bot',
+      botDifficulty: i === 0 ? undefined : 'medium',
+      status: i === 0 ? 'ready' : 'bot',
+      name: i === 0 ? 'Host' : `Bot ${i + 1}`,
+      connected: true,
+      isHost: i === 0,
+      cardCount: 9,
+    }));
+
+    const freshRoom = makeBaseRoom({
+      phase: 'bidding',
+      roundNumber: 1,
+      seats,
+      currentTurnSeatIndex: 0,
+      highestBid: null,
+      highestBidderSeatIndex: null,
+      bidHistory: [],
+      trickNumber: 0,
+      myHand: myNineCards,
+      turnDeadline: {
+        seatIndex: 0,
+        phase: 'bidding',
+        expiresAtMs: Date.now() + 10_000,
+        durationMs: 10_000,
+      },
+    });
+
+    render(
+      <TableScreen
+        room={freshRoom}
+        dealConfig={{ cardIntervalMs: 50, flightDurationMs: 100 }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    // At t=0: center deck stacked with 54 cards, 0 cards in hand yet, bidding locked
+    expect(screen.getByTestId('dealing-deck-stack')).toHaveAttribute('data-remaining', '54');
+    expect(screen.getByTestId('deck-remaining-count')).toHaveTextContent('54');
+    expect(screen.queryByRole('region', { name: 'Bidding controls' })).toBeNull();
+    expect(screen.getByTestId('table-status-line')).toHaveTextContent('Dealing cards... (0/54)');
+
+    const handRegion = screen.getByRole('region', { name: 'Your hand' });
+    expect(within(handRegion).queryAllByRole('button')).toHaveLength(0);
+
+    // Advance 1ms -> first card launches from deck to Seat 4 (Bot 4), deck shrinks to 53
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(screen.getByTestId('deck-remaining-count')).toHaveTextContent('53');
+    const firstFlying = screen.getByTestId('dealing-card-0');
+    expect(firstFlying).toHaveAttribute('data-target-seat', '4');
+    expect(firstFlying).toHaveAttribute('data-target-slot', 'top-center');
+
+    // Advance to let Seat 4, Seat 5, Seat 6, and You receive their first cards
+    // You is step index 3 (launches at 3*50=150ms, lands at 150+100=250ms)
+    act(() => {
+      vi.advanceTimersByTime(260);
+    });
+    const cardsInHandMidDeal = within(handRegion).getAllByRole('button');
+    expect(cardsInHandMidDeal).toHaveLength(1);
+    expect(cardsInHandMidDeal[0]).toHaveAttribute(
+      'aria-label',
+      expect.stringContaining(myNineCards[0].kind === 'joker' ? myNineCards[0].label : ''),
+    );
+    // Bidding still locked while dealing is in progress
+    expect(screen.queryByRole('region', { name: 'Bidding controls' })).toBeNull();
+
+    // Advance to finish all 54 cards (53 * 50 + 100 = 2750ms total)
+    act(() => {
+      vi.advanceTimersByTime(2600);
+    });
+
+    // Deck gone, all 9 real cards in hand, and bidding interface activated
+    expect(screen.queryByTestId('dealing-deck-stack')).toBeNull();
+    expect(
+      within(handRegion).getAllByRole('button', { name: /of |Joker/i }),
+    ).toHaveLength(9);
+    expect(screen.getByRole('region', { name: 'Bidding controls' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Pass' })).toBeEnabled();
   });
 });
