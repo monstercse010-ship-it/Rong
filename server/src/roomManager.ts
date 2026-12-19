@@ -58,6 +58,7 @@ interface RoomInternal {
   turnTimer: ReturnType<typeof setTimeout> | null;
   botTimer: ReturnType<typeof setTimeout> | null;
   transitionTimer: ReturnType<typeof setTimeout> | null;
+  lastJokerEventId: number;
 }
 
 interface SocketSession {
@@ -73,8 +74,14 @@ export interface RoomManagerOptions {
   redealPauseMs?: number;
 }
 
-const DEFAULT_BOT_DELAY_MS = 700;
-const DEFAULT_TRICK_PAUSE_MS = 950;
+function parseDelayEnv(raw: string | undefined, fallback: number): number {
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+}
+
+export const BOT_MOVE_DELAY_MS = parseDelayEnv(process.env.BOT_MOVE_DELAY_MS, 3500);
+export const TRICK_PAUSE_MS = parseDelayEnv(process.env.TRICK_PAUSE_MS, 2500);
 const DEFAULT_REDEAL_PAUSE_MS = 1400;
 
 export class RoomManager {
@@ -87,8 +94,8 @@ export class RoomManager {
 
   constructor(options?: RoomManagerOptions) {
     this.onMatchComplete = options?.onMatchComplete;
-    this.botDelayMs = options?.botDelayMs ?? DEFAULT_BOT_DELAY_MS;
-    this.trickPauseMs = options?.trickPauseMs ?? DEFAULT_TRICK_PAUSE_MS;
+    this.botDelayMs = options?.botDelayMs ?? BOT_MOVE_DELAY_MS;
+    this.trickPauseMs = options?.trickPauseMs ?? TRICK_PAUSE_MS;
     this.redealPauseMs = options?.redealPauseMs ?? DEFAULT_REDEAL_PAUSE_MS;
   }
 
@@ -212,6 +219,7 @@ export class RoomManager {
       turnTimer: null,
       botTimer: null,
       transitionTimer: null,
+      lastJokerEventId: 0,
     };
 
     this.rooms.set(roomCode, room);
@@ -725,6 +733,11 @@ export class RoomManager {
     this.clearTimers(room);
     room.match = next;
 
+    const lastPlayedCard = next.playedCards[next.playedCards.length - 1];
+    if (lastPlayedCard?.kind === 'joker') {
+      room.lastJokerEventId += 1;
+    }
+
     const trickCompleted =
       next.trickNumber > prevTrickNum ||
       next.phase === 'round_result' ||
@@ -1007,6 +1020,7 @@ export class RoomManager {
       roundHistory: match ? [...match.roundHistory] : [],
       lastRoundSummary: room.lastRoundSummary,
       matchWinnerTeam: match?.matchWinnerTeam ?? null,
+      lastJokerEventId: room.lastJokerEventId,
       statusMessage: room.statusMessage,
     };
   }

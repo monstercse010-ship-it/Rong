@@ -44,11 +44,17 @@ export function getLegalMoves(
   currentTrick: readonly PlayedCard[],
 ): Card[] {
   if (currentTrick.length === 0) {
+    // Leading a trick: Jokers cannot be led while any non-Joker card exists in hand.
+    const nonJokers = hand.filter((card) => card.kind !== 'joker');
+    if (nonJokers.length > 0) {
+      return nonJokers;
+    }
+    // [ASSUMED] Fallback: if only Jokers remain when leading, allow leading a Joker to avoid deadlock.
     return [...hand];
   }
 
   const ledSuit = getLedSuit(currentTrick);
-  // If a Joker led the trick, there is no suit to follow; any card is legal.
+  // If a Joker led the trick (via Joker-only fallback), there is no suit to follow; any card is legal.
   if (ledSuit === null) {
     return [...hand];
   }

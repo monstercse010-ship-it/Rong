@@ -128,6 +128,7 @@ export interface RoomView {
   roundHistory: RoundSummary[];
   lastRoundSummary: RoundSummary | null;
   matchWinnerTeam: TeamId | null;
+  lastJokerEventId?: number;
   statusMessage: string;
 }
 

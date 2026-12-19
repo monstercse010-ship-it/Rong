@@ -1,7 +1,7 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import type { WebSocket } from 'ws';
 import { chooseBotTrump, getLegalMoves, type ServerMessage } from '@rong/shared';
-import { RoomManager } from '../src/roomManager.js';
+import { BOT_MOVE_DELAY_MS, RoomManager, TRICK_PAUSE_MS } from '../src/roomManager.js';
 
 function createMockWs() {
   const sent: ServerMessage[] = [];
@@ -220,5 +220,67 @@ describe('Server RoomManager unit tests', () => {
     expect(restored.mySeatIndex).toBe(1);
     expect(restored.myHand).toHaveLength(13);
     expect(restored.seats[1].status).toBe('joined');
+  });
+
+  it('defaults BOT_MOVE_DELAY_MS to 3500 ms and TRICK_PAUSE_MS to 2500 ms', () => {
+    expect(BOT_MOVE_DELAY_MS).toBe(3500);
+    expect(TRICK_PAUSE_MS).toBe(2500);
+  });
+
+  it('increments lastJokerEventId only when a Joker is played', () => {
+    const mgr = new RoomManager();
+    const p0 = createMockWs();
+    const p1 = createMockWs();
+    const p2 = createMockWs();
+    const p3 = createMockWs();
+
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    const code = p0.lastState()!.roomCode;
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
+    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
+    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(p0.ws, { type: 'start_match' });
+
+    mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 5 });
+    mgr.handleMessage(p1.ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(p2.ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(p3.ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(p0.ws, { type: 'select_trump', suit: 'spade' });
+
+    const players = [p0, p1, p2, p3];
+    const beforeEventId = p0.lastState()!.lastJokerEventId ?? 0;
+    const p0Legal = p0.lastState()!.legalCardIds;
+    const nonJokerLead = p0Legal.find((id) => !id.startsWith('joker-'));
+    expect(nonJokerLead).toBeDefined();
+
+    mgr.handleMessage(p0.ws, { type: 'play_card', cardId: nonJokerLead! });
+    expect(p0.lastState()!.lastJokerEventId).toBe(beforeEventId);
+
+    // Advance legal plays until a following player plays a Joker (no Joker lead when non-Joker exists)
+    let jokerPlayed = false;
+    for (let step = 0; step < 52 && !jokerPlayed; step += 1) {
+      const turnSeat = p0.lastState()!.currentTurnSeatIndex;
+      if (turnSeat === null) {
+        vi.advanceTimersByTime(TRICK_PAUSE_MS + 50);
+        continue;
+      }
+      const actor = players[turnSeat];
+      const actorState = actor.lastState()!;
+      const isFollowing = actorState.currentTrick.length > 0;
+      const legalIds = actorState.legalCardIds;
+      const jokerFollow = isFollowing ? legalIds.find((id) => id.startsWith('joker-')) : undefined;
+      if (jokerFollow) {
+        mgr.handleMessage(actor.ws, { type: 'play_card', cardId: jokerFollow });
+        expect(p0.lastState()!.lastJokerEventId).toBe(beforeEventId + 1);
+        expect(p1.lastState()!.lastJokerEventId).toBe(beforeEventId + 1);
+        expect(p2.lastState()!.lastJokerEventId).toBe(beforeEventId + 1);
+        expect(p3.lastState()!.lastJokerEventId).toBe(beforeEventId + 1);
+        jokerPlayed = true;
+      } else {
+        const cardId = legalIds.find((id) => !id.startsWith('joker-')) ?? legalIds[0];
+        mgr.handleMessage(actor.ws, { type: 'play_card', cardId });
+      }
+    }
+    expect(jokerPlayed).toBe(true);
   });
 });

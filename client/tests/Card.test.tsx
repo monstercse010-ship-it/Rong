@@ -40,7 +40,6 @@ describe('<Card /> and <CardBack /> SVG components', () => {
           }
         }
 
-        // White front border rect
         const frontRect = container.querySelector('svg > rect');
         expect(frontRect).toHaveAttribute('fill', '#ffffff');
 
@@ -49,12 +48,38 @@ describe('<Card /> and <CardBack /> SVG components', () => {
     }
   });
 
-  it('renders Joker card with Jester illustration and JOKER side labels in distinct purple/gold colors', () => {
-    const joker: CardModel = { id: 'joker-1', kind: 'joker', label: 'Joker 1' };
-    render(<Card face={joker} />);
+  it('renders 10 of Diamonds with exactly 10 diamond pips', () => {
+    const tenDiamonds: CardModel = {
+      id: 'diamond-10',
+      kind: 'standard',
+      suit: 'diamond',
+      rank: '10',
+    };
+    render(<Card face={tenDiamonds} />);
 
-    expect(screen.getByTestId('joker-jester')).toBeInTheDocument();
+    const pips = screen.getAllByTestId('pip-symbol');
+    expect(pips).toHaveLength(10);
+    for (const pip of pips) {
+      expect(pip).toHaveAttribute('fill', '#c81e2b');
+    }
+  });
+
+  it('renders Joker using red and black with black vertical JOKER labels and no purple (#6d28d9) palette', () => {
+    const joker: CardModel = { id: 'joker-1', kind: 'joker', label: 'Joker 1' };
+    const { container } = render(<Card face={joker} />);
+
+    const jesterGroup = screen.getByTestId('joker-jester');
+    expect(jesterGroup).toBeInTheDocument();
     expect(screen.getAllByText('JOKER')).toHaveLength(2);
+    for (const label of screen.getAllByText('JOKER')) {
+      expect(label).toHaveAttribute('fill', '#141821');
+    }
+
+    const html = container.innerHTML.toLowerCase();
+    expect(html).not.toContain('#6d28d9');
+    expect(html).not.toContain('#c4b5fd');
+    expect(html).toContain('#c81e2b');
+    expect(html).toContain('#141821');
     expect(screen.getByRole('img', { name: 'Joker 1' })).toBeInTheDocument();
   });
 
@@ -84,7 +109,7 @@ describe('<Card /> and <CardBack /> SVG components', () => {
     expect(disabledBtn).toBeDisabled();
   });
 
-  it('renders <CardBack /> with red ornate repeating pattern and reusable sizing', () => {
+  it('renders <CardBack /> with red fill (#991b1b), gold line pattern, and reusable sizing', () => {
     const { container } = render(<CardBack size="sm" />);
     const wrapper = screen.getByTestId('card-back');
     expect(wrapper).toHaveStyle({ width: '56px' });
@@ -93,6 +118,9 @@ describe('<Card /> and <CardBack /> SVG components', () => {
     expect(pattern).toBeInTheDocument();
     const patternBg = pattern?.querySelector('rect');
     expect(patternBg).toHaveAttribute('fill', '#991b1b');
+
+    const patternStroke = pattern?.querySelector('path');
+    expect(patternStroke).toHaveAttribute('stroke', '#e5b95c');
     expect(screen.getByRole('img', { name: 'Face-down card back' })).toBeInTheDocument();
   });
 });

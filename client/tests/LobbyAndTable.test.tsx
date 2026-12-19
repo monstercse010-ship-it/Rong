@@ -1,11 +1,27 @@
 // @vitest-environment jsdom
-import { describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import type { RoomView, SeatInfo } from '@rong/shared';
+import {
+  BID_TURN_MS,
+  PLAY_TURN_MS,
+  TRUMP_SELECTION_MS,
+  type RoomView,
+  type SeatInfo,
+} from '@rong/shared';
+import { BOT_MOVE_DELAY_MS, TRICK_PAUSE_MS } from '../../server/src/roomManager';
 import { LobbyScreen } from '../src/components/LobbyScreen';
 import { TableScreen } from '../src/components/TableScreen';
 import { RoundResultDialog } from '../src/components/Modals';
 import { buildWebSocketUrl, getBackoffDelayMs } from '../src/hooks/useGameSocket';
+import {
+  JOKER_SOUND_DURATION_SEC,
+  playJokerSound,
+  resetJokerAudioForTests,
+  stopJokerSound,
+  unlockJokerAudio,
+} from '../src/audio/jokerSound';
 
 function makeLobbySeats(): SeatInfo[] {
   return [
@@ -268,8 +284,10 @@ describe('TableScreen UI', () => {
       />,
     );
 
-    expect(screen.getByTestId('score-team-a')).toHaveTextContent('Team A: 12 (3t)');
-    expect(screen.getByTestId('score-team-b')).toHaveTextContent('Team B: -5 (2t)');
+    expect(screen.getByTestId('score-capsule')).toHaveTextContent('You 12 to 21 Them -5');
+    expect(screen.getByTestId('center-trick-count')).toHaveTextContent('3 - 2');
+    expect(screen.getByTestId('highest-bid-badge')).toHaveTextContent('Bid 5');
+    expect(screen.getByTestId('trump-indicator')).toHaveTextContent('♠');
 
     // Must follow Hearts or play Joker -> Spade Ace is disabled; Heart 10 and Joker 1 enabled
     const spadeBtn = screen.getByRole('button', { name: /A of Spades/i });
@@ -435,5 +453,594 @@ describe('buildWebSocketUrl and reconnect backoff', () => {
     rerender(<LobbyScreen status="connected" {...baseProps} />);
     expect(screen.getByTestId('connection-status-pill')).toHaveTextContent('● Online');
     expect(screen.getByRole('button', { name: 'Create Room' })).toBeEnabled();
+  });
+});
+
+describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () => {
+  const originalMatchMedia = window.matchMedia;
+  const originalInnerWidth = window.innerWidth;
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: originalInnerWidth,
+    });
+  });
+
+  function setMockViewport(viewportWidth: number, pointerCoarse = false) {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: viewportWidth,
+    });
+    window.matchMedia = vi.fn().mockImplementation((query: string) => {
+      const matchesWidth768 = viewportWidth <= 768;
+      const matchesCoarse1024 = pointerCoarse && viewportWidth <= 1024;
+      let matches = false;
+      if (query.includes('max-width: 768px') && query.includes('pointer: coarse')) {
+        matches = matchesWidth768 || matchesCoarse1024;
+      } else if (query.includes('max-width: 768px')) {
+        matches = matchesWidth768;
+      } else if (query.includes('pointer: coarse')) {
+        matches = pointerCoarse;
+      } else if (query.includes('max-width: 1024px')) {
+        matches = viewportWidth <= 1024;
+      }
+      return {
+        matches,
+        media: query,
+        onchange: null,
+        addEventListener: vi.fn(),
+        removeEventListener: vi.fn(),
+        addListener: vi.fn(),
+        removeListener: vi.fn(),
+        dispatchEvent: vi.fn(),
+      };
+    });
+  }
+
+  function mockMobileMatchMedia(viewportWidth = 390) {
+    setMockViewport(viewportWidth, false);
+  }
+
+  it('renders 6 clockwise seats (1,3,5 green and 2,4,6 orange), active turn ring, bidder badge, played cards facing owner seats with last-card highlight, tap-a-card play, and 21 score target without poker terms', () => {
+    mockMobileMatchMedia(390);
+    const onPlayCard = vi.fn();
+
+    const seats: SeatInfo[] = [
+      {
+        seatIndex: 0,
+        team: 0,
+        kind: 'human',
+        status: 'ready',
+        name: 'Host',
+        connected: true,
+        isHost: true,
+        cardCount: 3,
+      },
+      {
+        seatIndex: 1,
+        team: 1,
+        kind: 'bot',
+        botDifficulty: 'easy',
+        status: 'bot',
+        name: 'Tuli',
+        connected: true,
+        isHost: false,
+        cardCount: 7,
+      },
+      {
+        seatIndex: 2,
+        team: 0,
+        kind: 'bot',
+        botDifficulty: 'medium',
+        status: 'bot',
+        name: 'Tariq',
+        connected: true,
+        isHost: false,
+        cardCount: 8,
+      },
+      {
+        seatIndex: 3,
+        team: 1,
+        kind: 'bot',
+        botDifficulty: 'high',
+        status: 'bot',
+        name: 'Rafi',
+        connected: true,
+        isHost: false,
+        cardCount: 6,
+      },
+      {
+        seatIndex: 4,
+        team: 0,
+        kind: 'bot',
+        botDifficulty: 'medium',
+        status: 'bot',
+        name: 'Mira',
+        connected: true,
+        isHost: false,
+        cardCount: 9,
+      },
+      {
+        seatIndex: 5,
+        team: 1,
+        kind: 'bot',
+        botDifficulty: 'easy',
+        status: 'bot',
+        name: 'Zain',
+        connected: true,
+        isHost: false,
+        cardCount: 5,
+      },
+    ];
+
+    const room = makeBaseRoom({
+      phase: 'playing',
+      roundNumber: 2,
+      seats,
+      currentTurnSeatIndex: 0,
+      trumpSuit: 'spade',
+      highestBid: 6,
+      highestBidderSeatIndex: 2,
+      teamScores: [6, 0],
+      teamTricks: [2, 1],
+      trickNumber: 4,
+      currentTrick: [
+        {
+          seatIndex: 4,
+          card: { id: 'heart-Q', kind: 'standard', suit: 'heart', rank: 'Q' },
+        },
+        {
+          seatIndex: 5,
+          card: { id: 'heart-K', kind: 'standard', suit: 'heart', rank: 'K' },
+        },
+      ],
+      myHand: [
+        { id: 'heart-9', kind: 'standard', suit: 'heart', rank: '9' },
+        { id: 'club-A', kind: 'standard', suit: 'club', rank: 'A' },
+        { id: 'joker-1', kind: 'joker', label: 'Joker 1' },
+      ],
+      turnDeadline: {
+        seatIndex: 0,
+        phase: 'playing',
+        expiresAtMs: Date.now() + 10_000,
+        durationMs: 10_000,
+      },
+    });
+
+    render(
+      <TableScreen
+        room={room}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={onPlayCard}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    const tableEl = screen.getByTestId('table-screen');
+    expect(tableEl).toHaveClass('is-mobile');
+
+    // Six seats clockwise around the oval: 1,3,5 Team A (green), 2,4,6 Team B (orange)
+    const expectedSeatLayout = [
+      { id: 'table-seat-1', slot: 'bottom-center', team: 'Team A', teamCls: 'team-0', count: 3, name: 'You' },
+      { id: 'table-seat-2', slot: 'lower-left', team: 'Team B', teamCls: 'team-1', count: 7, name: 'Tuli' },
+      { id: 'table-seat-3', slot: 'upper-left', team: 'Team A', teamCls: 'team-0', count: 8, name: 'Tariq' },
+      { id: 'table-seat-4', slot: 'top-center', team: 'Team B', teamCls: 'team-1', count: 6, name: 'Rafi' },
+      { id: 'table-seat-5', slot: 'upper-right', team: 'Team A', teamCls: 'team-0', count: 9, name: 'Mira' },
+      { id: 'table-seat-6', slot: 'lower-right', team: 'Team B', teamCls: 'team-1', count: 5, name: 'Zain' },
+    ];
+    for (const item of expectedSeatLayout) {
+      const seatEl = screen.getByTestId(item.id);
+      expect(seatEl).toHaveAttribute('data-slot', item.slot);
+      expect(seatEl).toHaveAttribute('data-team', item.team);
+      expect(seatEl).toHaveClass(item.teamCls);
+      expect(seatEl).toHaveTextContent(item.name);
+      expect(seatEl).toHaveTextContent(`${item.count}`);
+      expect(seatEl.querySelector('.seat-card-icon')).toBeInTheDocument();
+    }
+
+    // Active seat (Seat 1) has the gold turn ring; inactive seats do not
+    const activeSeat = screen.getByTestId('table-seat-1');
+    expect(activeSeat).toHaveClass('active-turn');
+    expect(within(activeSeat).getByTestId('turn-ring')).toBeInTheDocument();
+    expect(within(screen.getByTestId('table-seat-2')).queryByTestId('turn-ring')).toBeNull();
+
+    // Bidder seat (Seat 3) has the "Bid 6" badge; other seats do not
+    expect(within(screen.getByTestId('table-seat-3')).getByTestId('bidder-badge-3')).toHaveTextContent('Bid 6');
+    expect(within(activeSeat).queryByTestId('bidder-badge-1')).toBeNull();
+
+    // Top bar shows score target 21 ("You 6 to 21 Them 0")
+    expect(screen.getByTestId('score-capsule')).toHaveTextContent('You 6 to 21 Them 0');
+    expect(screen.getByTestId('score-target')).toHaveTextContent('to 21');
+
+    // Center circle shows trump symbol, Bid 6, and trick count 2 - 1
+    const centerCircle = screen.getByTestId('table-center-circle');
+    expect(within(centerCircle).getByTestId('trump-indicator')).toHaveTextContent('♠');
+    expect(within(centerCircle).getByTestId('highest-bid-badge')).toHaveTextContent('Bid 6');
+    expect(within(centerCircle).getByTestId('center-trick-count')).toHaveTextContent('2 - 1');
+
+    // Played cards face their owner's seat with owner's name tag; only last card has highlight class
+    const olderPlayed = screen.getByTestId('played-card-seat-5');
+    expect(olderPlayed).toHaveAttribute('data-slot', 'upper-right');
+    expect(olderPlayed).toHaveTextContent('Mira');
+    expect(olderPlayed).not.toHaveClass('is-last-played');
+
+    const latestPlayed = screen.getByTestId('played-card-seat-6');
+    expect(latestPlayed).toHaveAttribute('data-slot', 'lower-right');
+    expect(latestPlayed).toHaveTextContent('Zain');
+    expect(latestPlayed).toHaveClass('is-last-played');
+
+    // Hand shows only my 3 cards; legal cards enabled, illegal Club Ace disabled; no extra Play/Chat/Emoji buttons
+    const handRegion = screen.getByRole('region', { name: 'Your hand' });
+    const handCards = within(handRegion).getAllByRole('button', {
+      name: /of |Joker/i,
+    });
+    expect(handCards).toHaveLength(3);
+    expect(within(handRegion).getByRole('button', { name: /9 of Hearts/i })).toBeEnabled();
+    expect(within(handRegion).getByRole('button', { name: /Joker 1/i })).toBeEnabled();
+    expect(within(handRegion).getByRole('button', { name: /A of Clubs/i })).toBeDisabled();
+
+    expect(screen.queryByRole('button', { name: 'Play' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pass' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Chat' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Emoji' })).toBeNull();
+
+    // Tap-a-card plays the legal card
+    fireEvent.click(within(handRegion).getByRole('button', { name: /9 of Hearts/i }));
+    expect(onPlayCard).toHaveBeenCalledWith('heart-9');
+
+    // CSS uses green for Team A, orange for Team B, and 44px mobile touch targets
+    const cssText = fs.readFileSync(
+      path.resolve(__dirname, '../src/styles/app.css'),
+      'utf8',
+    );
+    expect(cssText).toMatch(/--table-team-a:\s*#22c55e/);
+    expect(cssText).toMatch(/--table-team-b:\s*#fb923c/);
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.icon-round-btn[\s\S]*?min-block-size:\s*44px/);
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.bid-num-btn[\s\S]*?min-block-size:\s*44px/);
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s+\.rong-card-shell[\s\S]*?min-block-size:\s*44px/);
+
+    // No poker terms anywhere on the table screen
+    expect(tableEl.textContent).not.toMatch(/\b(pot|blind|call|raise|fold|chips)\b/i);
+  });
+
+  it('shows status line for active bot turn, 5-to-9 bid picker with Bid and Pass in mobile layout, and avoids poker terms', () => {
+    mockMobileMatchMedia(390);
+    const onPlaceBid = vi.fn();
+
+    const seats = makeLobbySeats();
+    seats[1] = {
+      seatIndex: 1,
+      team: 1,
+      kind: 'bot',
+      botDifficulty: 'medium',
+      status: 'bot',
+      name: 'Tuli',
+      connected: true,
+      isHost: false,
+      cardCount: 9,
+    };
+
+    const botPlayingRoom = makeBaseRoom({
+      phase: 'playing',
+      roundNumber: 1,
+      seats,
+      currentTurnSeatIndex: 1,
+      trumpSuit: 'heart',
+      highestBid: 6,
+      highestBidderSeatIndex: 1,
+    });
+
+    const { rerender } = render(
+      <TableScreen
+        room={botPlayingRoom}
+        onPlaceBid={onPlaceBid}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('table-status-line')).toHaveTextContent('Tuli is playing...');
+    expect(within(screen.getByTestId('table-seat-2')).getByTestId('turn-ring')).toBeInTheDocument();
+
+    const biddingRoom = makeBaseRoom({
+      phase: 'bidding',
+      roundNumber: 1,
+      currentTurnSeatIndex: 0,
+      highestBid: 5,
+      highestBidderSeatIndex: 4,
+      turnDeadline: {
+        seatIndex: 0,
+        phase: 'bidding',
+        expiresAtMs: Date.now() + 10_000,
+        durationMs: 10_000,
+      },
+    });
+
+    rerender(
+      <TableScreen
+        room={biddingRoom}
+        onPlaceBid={onPlaceBid}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    const tableEl = screen.getByTestId('table-screen');
+    expect(tableEl).toHaveClass('is-mobile');
+    expect(tableEl.textContent).not.toMatch(/\b(pot|blind|call|raise|fold|chips)\b/i);
+
+    fireEvent.click(screen.getByRole('button', { name: '7' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bid 7' }));
+    expect(onPlaceBid).toHaveBeenCalledWith(7);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Pass' }));
+    expect(onPlaceBid).toHaveBeenCalledWith('skip');
+  });
+
+  it('keeps bot delay at 3500 ms, trick-end pause at 2500 ms, and human timers at 15s trump / 10s play / 10s bid', () => {
+    expect(BOT_MOVE_DELAY_MS).toBe(3500);
+    expect(TRICK_PAUSE_MS).toBe(2500);
+    expect(TRUMP_SELECTION_MS).toBe(15_000);
+    expect(PLAY_TURN_MS).toBe(10_000);
+    expect(BID_TURN_MS).toBe(10_000);
+  });
+
+  it('applies .is-mobile when window.innerWidth is 390', () => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: 390,
+    });
+    window.matchMedia = undefined as unknown as typeof window.matchMedia;
+
+    render(
+      <TableScreen
+        room={makeBaseRoom({ phase: 'playing', roundNumber: 1, currentTurnSeatIndex: 0 })}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('table-screen')).toHaveClass('is-mobile');
+  });
+
+  it('applies .is-mobile when (pointer: coarse) is true at width 820', () => {
+    setMockViewport(820, true);
+
+    render(
+      <TableScreen
+        room={makeBaseRoom({ phase: 'playing', roundNumber: 1, currentTurnSeatIndex: 0 })}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('table-screen')).toHaveClass('is-mobile');
+  });
+
+  it('uses desktop layout (no .is-mobile class) at width 1280 with fine pointer', () => {
+    setMockViewport(1280, false);
+
+    render(
+      <TableScreen
+        room={makeBaseRoom({ phase: 'playing', roundNumber: 1, currentTurnSeatIndex: 0 })}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('table-screen')).not.toHaveClass('is-mobile');
+  });
+});
+
+describe('Joker Web Audio sound (4s) and TableScreen playback rules', () => {
+  const originalAudioCtx = (window as unknown as { AudioContext?: unknown }).AudioContext;
+
+  afterEach(() => {
+    resetJokerAudioForTests();
+    if (originalAudioCtx === undefined) {
+      delete (window as unknown as { AudioContext?: unknown }).AudioContext;
+    } else {
+      (window as unknown as { AudioContext?: unknown }).AudioContext = originalAudioCtx;
+    }
+  });
+
+  function installMockAudioContext() {
+    const started: number[] = [];
+    const stopped: number[] = [];
+    const masterGainDisconnects: number[] = [];
+    const gainRamps: Array<{ value: number; time: number }> = [];
+    const resumeSpy = vi.fn().mockResolvedValue(undefined);
+
+    class MockGainNode {
+      gain = {
+        setValueAtTime: vi.fn(),
+        linearRampToValueAtTime: vi.fn(),
+        exponentialRampToValueAtTime: vi.fn((value: number, time: number) => {
+          gainRamps.push({ value, time });
+        }),
+      };
+      connect = vi.fn();
+      disconnect = vi.fn(() => {
+        masterGainDisconnects.push(1);
+      });
+    }
+
+    class MockOscillatorNode {
+      type: OscillatorType = 'sine';
+      frequency = { setValueAtTime: vi.fn() };
+      connect = vi.fn();
+      disconnect = vi.fn();
+      start = vi.fn((t = 0) => {
+        started.push(t);
+      });
+      stop = vi.fn((t = 0) => {
+        stopped.push(t);
+      });
+    }
+
+    class MockAudioContext {
+      state: AudioContextState = 'suspended';
+      currentTime = 1.0;
+      destination = {};
+      resume = vi.fn(() => {
+        this.state = 'running';
+        return resumeSpy();
+      });
+      createGain = vi.fn(() => new MockGainNode());
+      createOscillator = vi.fn(() => new MockOscillatorNode());
+    }
+
+    (window as unknown as { AudioContext: unknown }).AudioContext = MockAudioContext;
+
+    return { started, stopped, masterGainDisconnects, gainRamps, resumeSpy };
+  }
+
+  it('plays a 4.0-second synthesized jingle, restarts cleanly if triggered twice, and skips silently when muted or blocked', () => {
+    // Missing/blocked AudioContext skips silently without throwing
+    delete (window as unknown as { AudioContext?: unknown }).AudioContext;
+    expect(() => playJokerSound(false)).not.toThrow();
+
+    const mock = installMockAudioContext();
+    unlockJokerAudio();
+    expect(mock.resumeSpy).toHaveBeenCalledTimes(1);
+
+    playJokerSound(false);
+    expect(JOKER_SOUND_DURATION_SEC).toBe(4.0);
+    expect(mock.started.length).toBeGreaterThan(5);
+    // Final master envelope reaches 0.0001 at startTime + 4.0s
+    expect(mock.gainRamps.some((r) => Math.abs(r.time - 5.0) < 0.02)).toBe(true);
+
+    // Muted playback produces no new sound and stops prior instance
+    const beforeMutedCount = mock.started.length;
+    playJokerSound(true);
+    expect(mock.masterGainDisconnects.length).toBeGreaterThanOrEqual(1);
+    expect(mock.started.length).toBe(beforeMutedCount);
+
+    // Playing again restarts cleanly from t=0 after stopping previous oscillators
+    playJokerSound(false);
+    const secondRunStarts = mock.started.length;
+    expect(secondRunStarts).toBeGreaterThan(beforeMutedCount);
+    playJokerSound(false);
+    expect(mock.masterGainDisconnects.length).toBeGreaterThanOrEqual(2);
+    stopJokerSound();
+  });
+
+  it('plays Joker sound once per new server event on TableScreen, obeys mute button, and never replays on re-render or reconnect', () => {
+    const mock = installMockAudioContext();
+
+    const initialRoom = makeBaseRoom({
+      roomCode: '4028',
+      phase: 'playing',
+      roundNumber: 1,
+      lastJokerEventId: 1,
+      currentTurnSeatIndex: 0,
+    });
+
+    // Mounting/reconnecting when lastJokerEventId is already 1 must NOT play sound
+    const { rerender, unmount } = render(
+      <TableScreen
+        room={initialRoom}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(mock.started.length).toBe(0);
+
+    // First user tap unlocks audio
+    fireEvent.pointerDown(window);
+    expect(mock.resumeSpy).toHaveBeenCalledTimes(1);
+
+    // Re-rendering with the same lastJokerEventId does NOT play sound
+    rerender(
+      <TableScreen
+        room={{ ...initialRoom, statusMessage: 'Updated status' }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(mock.started.length).toBe(0);
+
+    // New Joker event triggers playback once
+    rerender(
+      <TableScreen
+        room={{ ...initialRoom, lastJokerEventId: 2 }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    const afterEvent2Count = mock.started.length;
+    expect(afterEvent2Count).toBeGreaterThan(0);
+
+    // Muting stops playback and blocks event 3
+    fireEvent.click(screen.getByRole('button', { name: 'Mute sound' }));
+    rerender(
+      <TableScreen
+        room={{ ...initialRoom, lastJokerEventId: 3 }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(mock.started.length).toBe(afterEvent2Count);
+
+    // Unmuting does not replay missed/old event 3
+    fireEvent.click(screen.getByRole('button', { name: 'Unmute sound' }));
+    expect(mock.started.length).toBe(afterEvent2Count);
+
+    // Reconnect (unmount + remount at same lastJokerEventId=3) does not replay
+    unmount();
+    render(
+      <TableScreen
+        room={{ ...initialRoom, lastJokerEventId: 3 }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(mock.started.length).toBe(afterEvent2Count);
   });
 });

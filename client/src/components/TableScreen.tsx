@@ -1,16 +1,123 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   SUITS,
   determineTrickWinner,
   getLegalMoves,
   getValidBids,
+  type GameMode,
   type RoomView,
   type Suit,
   type TurnDeadline,
 } from '@rong/shared';
+import {
+  playJokerSound,
+  stopJokerSound,
+  unlockJokerAudio,
+} from '../audio/jokerSound';
 import { Card, SUIT_META } from './Card';
-import { CardBackFan, SeatAvatar } from './SeatAvatar';
-import { getOvalSlotClass } from './LobbyScreen';
+
+export type TableSlot =
+  | 'bottom-center'
+  | 'lower-left'
+  | 'upper-left'
+  | 'top-center'
+  | 'upper-right'
+  | 'lower-right';
+
+export function getTableSlot(offset: number, mode: GameMode): TableSlot {
+  if (mode === 4) {
+    switch (offset) {
+      case 0:
+        return 'bottom-center';
+      case 1:
+        return 'lower-left';
+      case 2:
+        return 'top-center';
+      default:
+        return 'lower-right';
+    }
+  }
+  switch (offset) {
+    case 0:
+      return 'bottom-center';
+    case 1:
+      return 'lower-left';
+    case 2:
+      return 'upper-left';
+    case 3:
+      return 'top-center';
+    case 4:
+      return 'upper-right';
+    default:
+      return 'lower-right';
+  }
+}
+
+export const MOBILE_MEDIA_QUERY =
+  '(max-width: 768px), (pointer: coarse) and (max-width: 1024px)';
+
+function getIsMobileViewport(): boolean {
+  if (typeof window === 'undefined') {
+    return false;
+  }
+  const width = window.innerWidth;
+  if (typeof width === 'number' && width > 0 && width <= 768) {
+    return true;
+  }
+  if (typeof window.matchMedia !== 'function') {
+    return false;
+  }
+  if (window.matchMedia(MOBILE_MEDIA_QUERY).matches) {
+    return true;
+  }
+  const isCoarse = window.matchMedia('(pointer: coarse)').matches;
+  const max1024 =
+    window.matchMedia('(max-width: 1024px)').matches ||
+    (typeof width === 'number' && width > 0 && width <= 1024);
+  return isCoarse && max1024;
+}
+
+function useIsMobile(): boolean {
+  const [isMobile, setIsMobile] = useState<boolean>(getIsMobileViewport);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') {
+      return;
+    }
+
+    const update = () => {
+      setIsMobile(getIsMobileViewport());
+    };
+
+    update();
+    window.addEventListener('resize', update);
+
+    const cleanups: Array<() => void> = [];
+    if (typeof window.matchMedia === 'function') {
+      for (const q of [
+        MOBILE_MEDIA_QUERY,
+        '(pointer: coarse)',
+        '(max-width: 1024px)',
+      ]) {
+        const mql = window.matchMedia(q);
+        if (typeof mql.addEventListener === 'function') {
+          mql.addEventListener('change', update);
+          cleanups.push(() => mql.removeEventListener('change', update));
+        } else if (mql.addListener) {
+          mql.addListener(update);
+          cleanups.push(() => mql.removeListener(update));
+        }
+      }
+    }
+
+    return () => {
+      window.removeEventListener('resize', update);
+      for (const fn of cleanups) fn();
+    };
+  }, []);
+
+  return isMobile;
+}
 
 function useCountdown(deadline: TurnDeadline | null): {
   secondsLeft: number;
@@ -35,6 +142,55 @@ function useCountdown(deadline: TurnDeadline | null): {
   };
 }
 
+function MiniCardIcon() {
+  return (
+    <svg
+      className="seat-card-icon"
+      width="11"
+      height="14"
+      viewBox="0 0 12 16"
+      fill="none"
+      aria-hidden="true"
+    >
+      <rect
+        x="1"
+        y="1"
+        width="10"
+        height="14"
+        rx="2"
+        fill="#f8fafc"
+        stroke="currentColor"
+        strokeWidth="1.2"
+      />
+      <rect x="3" y="3" width="6" height="10" rx="1" fill="#b91c1c" />
+    </svg>
+  );
+}
+
+function formatStatusLine(room: RoomView, mySeatIndex: number): string {
+  const activeIdx = room.currentTurnSeatIndex;
+  const activeSeat = activeIdx !== null ? room.seats[activeIdx] : undefined;
+  const activeName =
+    activeIdx === mySeatIndex ? 'You' : (activeSeat?.name ?? 'Player');
+
+  if (room.phase === 'playing' && activeSeat) {
+    return activeIdx === mySeatIndex
+      ? 'Your turn — tap a card to play'
+      : `${activeName} is playing...`;
+  }
+  if (room.phase === 'bidding' && activeSeat) {
+    return activeIdx === mySeatIndex
+      ? 'Your turn to bid...'
+      : `${activeName} is bidding...`;
+  }
+  if (room.phase === 'trump_selection' && activeSeat) {
+    return activeIdx === mySeatIndex
+      ? 'Choose the trump suit...'
+      : `${activeName} is choosing trump...`;
+  }
+  return room.statusMessage;
+}
+
 interface TableScreenProps {
   room: RoomView;
   onPlaceBid: (bid: number | 'skip') => void;
@@ -54,16 +210,57 @@ export function TableScreen({
   onOpenRules,
   onLeaveRoom,
 }: TableScreenProps) {
+  const isMobile = useIsMobile();
   const { secondsLeft, pct } = useCountdown(room.turnDeadline);
 
   const mySeatIndex = room.mySeatIndex ?? 0;
   const mySeat = room.seats[mySeatIndex];
+  const myTeam = mySeat?.team ?? 0;
+  const oppTeam = myTeam === 0 ? 1 : 0;
   const isMyTurn = room.currentTurnSeatIndex === mySeatIndex;
 
   const validBids = getValidBids(room.highestBid);
   const [selectedBid, setSelectedBid] = useState<number | null>(
     validBids[0] ?? null,
   );
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [soundMuted, setSoundMuted] = useState(false);
+  const soundMutedRef = useRef(soundMuted);
+  soundMutedRef.current = soundMuted;
+
+  const seenJokerEventRef = useRef<{ roomCode: string; eventId: number }>({
+    roomCode: room.roomCode,
+    eventId: room.lastJokerEventId ?? 0,
+  });
+
+  // Create/resume the AudioContext on the player's first interaction.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleFirstGesture = () => {
+      unlockJokerAudio();
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
+    };
+    window.addEventListener('pointerdown', handleFirstGesture, { passive: true });
+    window.addEventListener('keydown', handleFirstGesture);
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstGesture);
+      window.removeEventListener('keydown', handleFirstGesture);
+    };
+  }, []);
+
+  // Play 4-second Joker sound once per new server Joker event; never replay on re-render or reconnect.
+  useEffect(() => {
+    const nextId = room.lastJokerEventId ?? 0;
+    if (seenJokerEventRef.current.roomCode !== room.roomCode) {
+      seenJokerEventRef.current = { roomCode: room.roomCode, eventId: nextId };
+      return;
+    }
+    if (nextId > seenJokerEventRef.current.eventId) {
+      seenJokerEventRef.current.eventId = nextId;
+      playJokerSound(soundMutedRef.current);
+    }
+  }, [room.roomCode, room.lastJokerEventId]);
 
   useEffect(() => {
     if (!isMyTurn || room.phase !== 'bidding') {
@@ -78,11 +275,8 @@ export function TableScreen({
     }
   }, [isMyTurn, room.phase, room.highestBid, selectedBid, validBids]);
 
-  // Clockwise opponents around the oval starting from mySeatIndex + 1
-  const opponentOffsets = Array.from(
-    { length: room.mode - 1 },
-    (_, i) => i + 1,
-  );
+  // Clockwise seats starting with mySeatIndex (You) at bottom centre
+  const seatOffsets = Array.from({ length: room.mode }, (_, offset) => offset);
 
   const displayedTrick =
     room.phase === 'trick_resolution' && room.lastTrick
@@ -102,287 +296,418 @@ export function TableScreen({
     : [];
   const legalSet = new Set(legalMoves.map((c) => c.id));
 
-  const teamAProgress = Math.max(
-    0,
-    Math.min(100, ((room.teamScores[0] + 21) / 42) * 100),
-  );
-  const teamBProgress = Math.max(
-    0,
-    Math.min(100, ((room.teamScores[1] + 21) / 42) * 100),
-  );
+  const statusLineText = formatStatusLine(room, mySeatIndex);
+
+  const radius = 21;
+  const circumference = 2 * Math.PI * radius;
+  const clampedPct = Math.max(0, Math.min(100, pct));
+  const dashOffset = circumference * (1 - clampedPct / 100);
 
   return (
-    <div className="table-page">
+    <div
+      data-testid="table-screen"
+      className={`table-page ${isMobile ? 'is-mobile' : ''}`}
+    >
       <header className="table-topbar">
-        <div className="hud-pills" aria-label="Score panel">
-          <span className="hud-pill">
-            {room.roomName} #{room.roomCode} · Rd {room.roundNumber}
-          </span>
-          <div className="hud-pill team-0" data-testid="score-team-a">
-            <span>
-              Team A: <strong>{room.teamScores[0]}</strong> ({room.teamTricks[0]}t)
-            </span>
-            <span className="score-meter" title="Score toward -21 / +21">
-              <span
-                className="score-meter-fill"
-                style={{ width: `${teamAProgress}%` }}
-              />
-            </span>
-          </div>
-          <div className="hud-pill team-1" data-testid="score-team-b">
-            <span>
-              Team B: <strong>{room.teamScores[1]}</strong> ({room.teamTricks[1]}t)
-            </span>
-            <span className="score-meter" title="Score toward -21 / +21">
-              <span
-                className="score-meter-fill"
-                style={{ width: `${teamBProgress}%` }}
-              />
-            </span>
-          </div>
+        <div className="topbar-menu-wrap">
+          <button
+            type="button"
+            className="icon-round-btn"
+            aria-label="Menu"
+            aria-expanded={menuOpen}
+            title="Menu"
+            onClick={() => setMenuOpen((prev) => !prev)}
+          >
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              strokeLinecap="round"
+              aria-hidden="true"
+            >
+              <line x1="4" y1="6" x2="20" y2="6" />
+              <line x1="4" y1="12" x2="20" y2="12" />
+              <line x1="4" y1="18" x2="20" y2="18" />
+            </svg>
+          </button>
+
+          {menuOpen && (
+            <div className="topbar-menu-dropdown" role="menu" aria-label="Table menu">
+              <button
+                type="button"
+                role="menuitem"
+                className="btn btn-sm"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenLeaderboard();
+                }}
+              >
+                Leaderboard
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="btn btn-sm"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onOpenRules();
+                }}
+              >
+                Rules
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="btn btn-sm btn-danger"
+                onClick={() => {
+                  setMenuOpen(false);
+                  onLeaveRoom();
+                }}
+              >
+                Leave
+              </button>
+            </div>
+          )}
         </div>
 
-        <nav aria-label="Game controls" style={{ display: 'flex', gap: '0.4rem' }}>
-          <button type="button" className="btn btn-sm" onClick={onOpenLeaderboard}>
-            Leaderboard
-          </button>
-          <button type="button" className="btn btn-sm" onClick={onOpenRules}>
-            Rules
-          </button>
-          <button type="button" className="btn btn-sm btn-danger" onClick={onLeaveRoom}>
-            Leave
-          </button>
-        </nav>
+        <div
+          className="score-capsule"
+          data-testid="score-capsule"
+          aria-label="Match score"
+        >
+          <span className={`score-side team-${myTeam}`} data-testid="score-you">
+            <span className="team-dot" aria-hidden="true" />
+            You <strong>{room.teamScores[myTeam]}</strong>
+          </span>{' '}
+          <span className="score-target" data-testid="score-target">
+            to 21
+          </span>{' '}
+          <span className={`score-side team-${oppTeam}`} data-testid="score-them">
+            Them <strong>{room.teamScores[oppTeam]}</strong>
+            <span className="team-dot" aria-hidden="true" />
+          </span>
+        </div>
+
+        <button
+          type="button"
+          className="icon-round-btn"
+          aria-label={soundMuted ? 'Unmute sound' : 'Mute sound'}
+          aria-pressed={soundMuted}
+          title={soundMuted ? 'Unmute sound' : 'Mute sound'}
+          onClick={() => {
+            unlockJokerAudio();
+            setSoundMuted((prev) => {
+              const nextMuted = !prev;
+              if (nextMuted) {
+                stopJokerSound();
+              }
+              return nextMuted;
+            });
+          }}
+        >
+          {soundMuted ? (
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <line x1="23" y1="9" x2="17" y2="15" />
+              <line x1="17" y1="9" x2="23" y2="15" />
+            </svg>
+          ) : (
+            <svg
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+            </svg>
+          )}
+        </button>
       </header>
 
-      <main className="oval-stage" aria-label="Card table">
-        {opponentOffsets.map((offset) => {
-          const seat = room.seats[(mySeatIndex + offset) % room.mode];
-          const active = room.currentTurnSeatIndex === seat.seatIndex;
-          const bidEntry = room.bidHistory.find(
-            (b) => b.seatIndex === seat.seatIndex,
-          );
-          const teamLabel = seat.team === 0 ? 'Team A' : 'Team B';
+      <main className="table-stage-wrap" aria-label="Card table">
+        <div className="felt-oval-arena">
+          <div className="felt-oval-surface" aria-hidden="true" />
 
-          return (
-            <div
-              key={seat.seatIndex}
-              data-testid={`table-seat-${seat.seatIndex + 1}`}
-              className={`seat-node team-${seat.team} ${active ? 'active-turn' : ''} ${getOvalSlotClass(offset, room.mode)}`}
-            >
-              <div className="seat-node-top">
-                <SeatAvatar seat={seat} active={active} timerPct={pct} />
-                <div className="seat-node-info">
-                  <span className="seat-node-name">
-                    {seat.name}
-                    {seat.seatIndex === room.dealerSeatIndex ? ' · D' : ''}
-                    {seat.seatIndex === room.highestBidderSeatIndex ? ' 👑' : ''}
+          {/* Six (or four) seats clockwise around the oval */}
+          {seatOffsets.map((offset) => {
+            const seat = room.seats[(mySeatIndex + offset) % room.mode];
+            const isMe = seat.seatIndex === mySeatIndex;
+            const slot = getTableSlot(offset, room.mode);
+            const active = room.currentTurnSeatIndex === seat.seatIndex;
+            const isBidder =
+              room.highestBid !== null &&
+              room.highestBidderSeatIndex === seat.seatIndex;
+            const displayName = isMe ? 'You' : seat.name;
+            const initial = displayName.trim().charAt(0).toUpperCase() || 'P';
+            const cardCount =
+              isMe && room.myHand.length > 0
+                ? room.myHand.length
+                : seat.cardCount;
+
+            return (
+              <div
+                key={seat.seatIndex}
+                data-testid={`table-seat-${seat.seatIndex + 1}`}
+                data-slot={slot}
+                data-team={seat.team === 0 ? 'Team A' : 'Team B'}
+                className={`table-seat seat-slot-${slot} team-${seat.team} ${active ? 'active-turn' : ''} ${isBidder ? 'is-bidder' : ''}`}
+              >
+                {isBidder && (
+                  <span
+                    className="seat-bidder-badge"
+                    data-testid={`bidder-badge-${seat.seatIndex + 1}`}
+                  >
+                    Bid {room.highestBid}
                   </span>
-                  <span className="seat-node-sub">
-                    <span>{teamLabel}</span>
-                    <span className={`status-chip status-${seat.status}`}>
-                      {seat.status}
-                    </span>
+                )}
+
+                <div
+                  className={`table-seat-avatar team-${seat.team} ${active ? 'is-active' : ''}`}
+                >
+                  {active && (
+                    <svg
+                      className="turn-ring"
+                      data-testid="turn-ring"
+                      viewBox="0 0 48 48"
+                      aria-hidden="true"
+                    >
+                      <circle
+                        className="turn-ring-track"
+                        cx="24"
+                        cy="24"
+                        r={radius}
+                      />
+                      <circle
+                        className="turn-ring-progress"
+                        cx="24"
+                        cy="24"
+                        r={radius}
+                        strokeDasharray={circumference}
+                        strokeDashoffset={dashOffset}
+                      />
+                    </svg>
+                  )}
+                  <span className="table-seat-initial" aria-hidden="true">
+                    {initial}
                   </span>
                 </div>
+
+                <span className="table-seat-name" title={seat.name}>
+                  {displayName}
+                </span>
+
+                <span
+                  className="table-seat-cards"
+                  aria-label={`${cardCount} cards in hand`}
+                >
+                  <MiniCardIcon />
+                  <span className="seat-card-count">{cardCount}</span>
+                </span>
               </div>
+            );
+          })}
 
-              {room.phase === 'bidding' && bidEntry ? (
-                <div style={{ fontSize: '0.75rem', color: 'var(--accent-gold)', fontWeight: 600 }}>
-                  {bidEntry.bid === 'skip' ? 'Passed' : `Bid ${bidEntry.bid}`}
+          {/* Played cards placed inside the felt facing each owner's seat */}
+          {(room.phase === 'playing' || room.phase === 'trick_resolution') &&
+            displayedTrick.map((play, idx) => {
+              const seat = room.seats[play.seatIndex];
+              const isMe = play.seatIndex === mySeatIndex;
+              const playOffset =
+                (play.seatIndex - mySeatIndex + room.mode) % room.mode;
+              const slot = getTableSlot(playOffset, room.mode);
+              const isLastPlayed = idx === displayedTrick.length - 1;
+              const winning = currentWinningSeat === play.seatIndex;
+              const ownerLabel = isMe ? 'You' : (seat?.name ?? `Seat ${play.seatIndex + 1}`);
+
+              return (
+                <div
+                  key={`${play.seatIndex}-${play.card.id}`}
+                  data-testid={`played-card-seat-${play.seatIndex + 1}`}
+                  data-slot={slot}
+                  className={`played-trick-card played-slot-${slot} ${isLastPlayed ? 'is-last-played' : ''} ${winning ? 'is-winning-card' : ''}`}
+                >
+                  <div className="played-card-frame">
+                    <Card
+                      face={play.card}
+                      size={isMobile ? 34 : 48}
+                      isTrump={
+                        play.card.kind === 'standard' &&
+                        play.card.suit === room.trumpSuit
+                      }
+                    />
+                  </div>
+                  <span className="played-card-nametag">
+                    {ownerLabel}
+                  </span>
                 </div>
-              ) : (
-                <CardBackFan count={seat.cardCount} />
-              )}
-            </div>
-          );
-        })}
+              );
+            })}
 
-        {/* My seat bottom-centre */}
-        <div
-          data-testid={`table-seat-${mySeatIndex + 1}`}
-          className={`seat-node team-${mySeat?.team ?? 0} ${isMyTurn ? 'active-turn' : ''} oval-slot-bottom-center`}
-        >
-          <div className="seat-node-top">
-            {mySeat && (
-              <SeatAvatar seat={mySeat} active={isMyTurn} timerPct={pct} />
-            )}
-            <div className="seat-node-info">
-              <span className="seat-node-name">
-                {mySeat?.name ?? 'You'} (You)
-                {mySeatIndex === room.dealerSeatIndex ? ' · D' : ''}
-                {mySeatIndex === room.highestBidderSeatIndex ? ' 👑' : ''}
-              </span>
-              <span className="seat-node-sub">
-                <span>{(mySeat?.team ?? 0) === 0 ? 'Team A' : 'Team B'}</span>
-                <span>{room.myHand.length} cards</span>
-              </span>
-            </div>
+          {/* Dark centre circle: Trump suit, Bid N, Trick count A - B */}
+          <div
+            className="table-center-circle"
+            data-testid="table-center-circle"
+            aria-label="Round info"
+          >
+            <span
+              className={`center-trump-symbol ${
+                room.trumpSuit && SUIT_META[room.trumpSuit].isRed
+                  ? 'is-red'
+                  : ''
+              }`}
+              data-testid="trump-indicator"
+              aria-label={
+                room.trumpSuit
+                  ? `Trump: ${SUIT_META[room.trumpSuit].label}`
+                  : 'Trump not chosen'
+              }
+            >
+              {room.trumpSuit ? SUIT_META[room.trumpSuit].symbol : '—'}
+            </span>
+            <span className="center-bid-text" data-testid="highest-bid-badge">
+              {room.highestBid !== null ? `Bid ${room.highestBid}` : 'No bid'}
+            </span>
+            <span
+              className="center-trick-count"
+              data-testid="center-trick-count"
+              aria-label={`Tricks: Team A ${room.teamTricks[0]}, Team B ${room.teamTricks[1]}`}
+            >
+              <span className="trick-num team-0">{room.teamTricks[0]}</span>
+              <span className="trick-sep"> - </span>
+              <span className="trick-num team-1">{room.teamTricks[1]}</span>
+            </span>
           </div>
         </div>
-
-        {/* Centre: current trick, trump indicator, highest bid & bidder, or bidding/trump overlay */}
-        <section className="oval-center-zone" aria-label="Table center">
-          <div className="center-meta-badges">
-            {room.highestBid !== null && room.highestBidderSeatIndex !== null ? (
-              <span className="hud-pill" data-testid="highest-bid-badge">
-                Highest Bid: <strong>{room.highestBid}</strong> (
-                {room.seats[room.highestBidderSeatIndex]?.name})
-              </span>
-            ) : (
-              <span className="hud-pill">No bid yet</span>
-            )}
-            {room.trumpSuit && (
-              <span className="hud-pill trump" data-testid="trump-indicator">
-                Trump: {SUIT_META[room.trumpSuit].symbol}{' '}
-                {SUIT_META[room.trumpSuit].label}
-              </span>
-            )}
-          </div>
-
-          <p className="status-pill" aria-live="polite">
-            {room.statusMessage}
-          </p>
-
-          {room.phase === 'bidding' && isMyTurn && (
-            <div className="action-overlay" role="region" aria-label="Bidding controls">
-              <h2>Your Turn to Bid · {secondsLeft}s</h2>
-              <div className="bid-buttons" role="group" aria-label="Bid value picker">
-                {[5, 6, 7, 8, 9].map((val) => {
-                  const allowed = validBids.includes(val);
-                  return (
-                    <button
-                      key={val}
-                      type="button"
-                      className={`btn btn-sm ${selectedBid === val ? 'btn-primary' : ''}`}
-                      disabled={!allowed}
-                      aria-pressed={selectedBid === val}
-                      onClick={() => setSelectedBid(val)}
-                    >
-                      {val}
-                    </button>
-                  );
-                })}
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'center', gap: '0.6rem' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  disabled={selectedBid === null}
-                  onClick={() => {
-                    if (selectedBid !== null) {
-                      onPlaceBid(selectedBid);
-                    }
-                  }}
-                >
-                  Bid{selectedBid !== null ? ` ${selectedBid}` : ''}
-                </button>
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => onPlaceBid('skip')}
-                >
-                  Pass
-                </button>
-              </div>
-            </div>
-          )}
-
-          {room.phase === 'trump_selection' && isMyTurn && (
-            <div className="action-overlay" role="region" aria-label="Select trump suit">
-              <h2>Choose Trump Suit · {secondsLeft}s</h2>
-              <div className="trump-buttons">
-                {SUITS.map((suit) => (
-                  <button
-                    key={suit}
-                    type="button"
-                    className="btn"
-                    style={{
-                      color: SUIT_META[suit].isRed ? '#fda4af' : '#f8fafc',
-                    }}
-                    onClick={() => onSelectTrump(suit)}
-                  >
-                    <span aria-hidden="true">{SUIT_META[suit].symbol}</span>
-                    <span>{SUIT_META[suit].label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {(room.phase === 'playing' || room.phase === 'trick_resolution') && (
-            <div className="trick-zone" aria-label="Current trick">
-              {displayedTrick.length === 0 ? (
-                <span style={{ color: 'var(--text-muted)', fontSize: '0.88rem' }}>
-                  Trick {room.trickNumber} of {room.totalTricks} — lead a card
-                </span>
-              ) : (
-                displayedTrick.map((play) => {
-                  const seat = room.seats[play.seatIndex];
-                  const winning = currentWinningSeat === play.seatIndex;
-                  return (
-                    <div
-                      key={`${play.seatIndex}-${play.card.id}`}
-                      className={`trick-slot ${winning ? 'winning' : ''}`}
-                    >
-                      <Card
-                        face={play.card}
-                        size="sm"
-                        isTrump={
-                          play.card.kind === 'standard' &&
-                          play.card.suit === room.trumpSuit
-                        }
-                      />
-                      <span className="trick-player-label">
-                        {seat?.name} {winning ? '★' : ''}
-                      </span>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          )}
-        </section>
       </main>
 
-      <section className="hand-dock" aria-label="Your hand">
-        <div className="hand-dock-header">
-          <div>
-            <strong>{mySeat?.name ?? 'You'}</strong>{' '}
-            <span style={{ color: 'var(--text-muted)' }}>
-              ({(mySeat?.team ?? 0) === 0 ? 'Team A' : 'Team B'}) ·{' '}
-              {room.myHand.length} cards
-            </span>
-          </div>
+      <div className="table-status-row">
+        <p
+          className="table-status-line"
+          data-testid="table-status-line"
+          aria-live="polite"
+        >
+          {statusLineText}
+          {isMyTurn && room.turnDeadline ? ` (${secondsLeft}s)` : ''}
+        </p>
+      </div>
 
-          {isMyTurn && room.turnDeadline && (
-            <span
-              style={{
-                color: secondsLeft <= 3 ? 'var(--danger)' : 'var(--accent-gold)',
-                fontWeight: 700,
-              }}
+      <section className="hand-dock" aria-label="Your hand">
+        {room.phase === 'bidding' && isMyTurn && (
+          <div
+            className="table-action-bar"
+            role="region"
+            aria-label="Bidding controls"
+          >
+            <div
+              className="bid-buttons"
+              role="group"
+              aria-label="Bid value picker"
             >
-              {isPlayingTurn
-                ? `Tap a legal card to play (${secondsLeft}s)`
-                : `Your turn (${secondsLeft}s)`}
+              {[5, 6, 7, 8, 9].map((val) => {
+                const allowed = validBids.includes(val);
+                return (
+                  <button
+                    key={val}
+                    type="button"
+                    className={`btn bid-num-btn ${selectedBid === val ? 'btn-primary' : ''}`}
+                    disabled={!allowed}
+                    aria-pressed={selectedBid === val}
+                    onClick={() => setSelectedBid(val)}
+                  >
+                    {val}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="bid-confirm-row">
+              <button
+                type="button"
+                className="btn btn-primary"
+                aria-label={selectedBid !== null ? `Bid ${selectedBid}` : 'Bid'}
+                disabled={selectedBid === null}
+                onClick={() => {
+                  if (selectedBid !== null) {
+                    onPlaceBid(selectedBid);
+                  }
+                }}
+              >
+                Bid
+              </button>
+              <button
+                type="button"
+                className="btn"
+                onClick={() => onPlaceBid('skip')}
+              >
+                Pass
+              </button>
+            </div>
+          </div>
+        )}
+
+        {room.phase === 'trump_selection' && isMyTurn && (
+          <div
+            className="table-action-bar"
+            role="region"
+            aria-label="Select trump suit"
+          >
+            <span className="trump-prompt-title">
+              Choose Trump Suit · {secondsLeft}s
             </span>
-          )}
-        </div>
+            <div className="trump-buttons">
+              {SUITS.map((suit) => (
+                <button
+                  key={suit}
+                  type="button"
+                  className="btn"
+                  style={{
+                    color: SUIT_META[suit].isRed ? '#fda4af' : '#f8fafc',
+                  }}
+                  onClick={() => onSelectTrump(suit)}
+                >
+                  <span aria-hidden="true">{SUIT_META[suit].symbol}</span>
+                  <span>{SUIT_META[suit].label}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
 
         <div
           key={`hand-rd-${room.roundNumber}`}
-          className="hand-cards-fan hand-deal-anim"
+          className={`hand-cards-fan hand-deal-anim ${isPlayingTurn ? 'is-my-play-turn' : ''}`}
         >
           {room.myHand.map((card, idx) => {
             const isLegal = isPlayingTurn && legalSet.has(card.id);
             const isDisabled = !isPlayingTurn || !isLegal;
             const mid = (room.myHand.length - 1) / 2;
-            const angle = (idx - mid) * 1.4;
+            const offsetFromMid = idx - mid;
+            const angle = offsetFromMid * (isMobile ? 2.4 : 1.6);
+            const arcY = Math.pow(Math.abs(offsetFromMid), 1.6) * (isMobile ? 1.2 : 0.9);
             return (
               <Card
                 key={card.id}
                 face={card}
-                size="md"
+                size={isMobile ? 46 : 66}
                 interactive
                 playable={isLegal}
                 disabled={isDisabled}
@@ -390,7 +715,7 @@ export function TableScreen({
                   card.kind === 'standard' && card.suit === room.trumpSuit
                 }
                 style={{
-                  transform: `rotate(${angle}deg)`,
+                  transform: `translateY(${arcY.toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`,
                 }}
                 onClick={() => {
                   if (isLegal) {
