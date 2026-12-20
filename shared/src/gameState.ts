@@ -1,15 +1,18 @@
 import { dealHands } from './deck.js';
 import { chooseBotCard, chooseBotTrump } from './bot.js';
 import {
+  BID_PHASE_MAX_MS,
+  HOLD_MS,
   VALID_BIDS,
+  canAnyoneStillBid,
   checkMatchWinner,
   computeRoundScore,
+  derivePlayerBids,
   determineTrickWinner,
   getLegalMoves,
   getSeatBidStatus,
   getTeamForSeat,
   getTotalTricksPerRound,
-  haveAllSeatsBid,
   resolveHighestBid,
 } from './rules.js';
 import type {
@@ -17,6 +20,7 @@ import type {
   Card,
   GameMode,
   PlayedCard,
+  PlayerBidState,
   RoundSummary,
   Suit,
   TeamId,
@@ -37,9 +41,14 @@ export interface PureMatchState {
   dealerSeatIndex: number;
   hands: Card[][];
   currentTurnSeatIndex: number | null;
+  /** Epoch ms deadline for the 8-second highest-bid confirmation hold (null until first bid). */
+  holdUntil?: number | null;
+  /** Epoch ms maximum cap for the bidding phase (BID_PHASE_MAX_MS = 30s). */
+  bidPhaseDeadlineMs?: number | null;
   highestBid: number | null;
   highestBidderSeatIndex: number | null;
   bidHistory: BidAction[];
+  playerBids?: PlayerBidState[];
   trumpSuit: Suit | null;
   trickNumber: number;
   currentTrick: PlayedCard[];
@@ -65,9 +74,17 @@ export function createPureMatchState(
     dealerSeatIndex: mode - 1,
     hands: [],
     currentTurnSeatIndex: null,
+    holdUntil: null,
+    bidPhaseDeadlineMs: null,
     highestBid: null,
     highestBidderSeatIndex: null,
     bidHistory: [],
+    playerBids: Array.from({ length: mode }, (_, seatIndex) => ({
+      seatIndex,
+      hasPassed: false,
+      ownBid: 0,
+      submissionOrder: null,
+    })),
     trumpSuit: null,
     trickNumber: 0,
     currentTrick: [],
@@ -83,10 +100,24 @@ export function createPureMatchState(
   return startPureRound(base, rng);
 }
 
+export interface StartRoundOptions {
+  rng?: () => number;
+  nowMs?: number;
+}
+
 export function startPureRound(
   state: PureMatchState,
-  rng: () => number = Math.random,
+  rngOrOptions: (() => number) | StartRoundOptions = Math.random,
 ): PureMatchState {
+  const rng =
+    typeof rngOrOptions === 'function'
+      ? rngOrOptions
+      : (rngOrOptions.rng ?? Math.random);
+  const nowMs =
+    typeof rngOrOptions === 'function'
+      ? Date.now()
+      : (rngOrOptions.nowMs ?? Date.now());
+
   const nextDealer =
     state.roundNumber === 0 && state.redealCount === 0
       ? state.mode - 1
@@ -98,11 +129,19 @@ export function startPureRound(
     roundNumber: state.roundNumber + 1,
     dealerSeatIndex: nextDealer,
     hands: dealHands(state.mode, rng),
-    // Simultaneous bidding: all seats can bid/pass concurrently until closing condition.
+    // Simultaneous bidding: all seats can bid/pass concurrently until hold expires, all submit, or 30s cap.
     currentTurnSeatIndex: null,
+    holdUntil: null,
+    bidPhaseDeadlineMs: nowMs + BID_PHASE_MAX_MS,
     highestBid: null,
     highestBidderSeatIndex: null,
     bidHistory: [],
+    playerBids: Array.from({ length: state.mode }, (_, seatIndex) => ({
+      seatIndex,
+      hasPassed: false,
+      ownBid: 0,
+      submissionOrder: null,
+    })),
     trumpSuit: null,
     trickNumber: 0,
     currentTrick: [],
@@ -115,13 +154,17 @@ export function startPureRound(
 
 export interface ApplyPureBidOptions {
   rng?: () => number;
+  nowMs?: number;
   submittedAtMs?: number;
+  holdMs?: number;
 }
 
 function finalizeBiddingPhase(
   state: PureMatchState,
   nextHistory: BidAction[],
+  nextPlayerBids: PlayerBidState[],
   rng: () => number,
+  nowMs: number,
 ): PureMatchState {
   const { highestBid, highestBidderSeatIndex } = resolveHighestBid(nextHistory);
 
@@ -142,21 +185,27 @@ function finalizeBiddingPhase(
     };
     const voidedState: PureMatchState = {
       ...state,
+      holdUntil: null,
+      bidPhaseDeadlineMs: null,
       highestBid: null,
       highestBidderSeatIndex: null,
       bidHistory: nextHistory,
+      playerBids: nextPlayerBids,
       roundHistory: [...state.roundHistory, voidSummary],
       redealCount: state.redealCount + 1,
     };
-    return startPureRound(voidedState, rng);
+    return startPureRound(voidedState, { rng, nowMs });
   }
 
   return {
     ...state,
     phase: 'trump_selection',
+    holdUntil: null,
+    bidPhaseDeadlineMs: null,
     highestBid,
     highestBidderSeatIndex,
     bidHistory: nextHistory,
+    playerBids: nextPlayerBids,
     currentTurnSeatIndex: highestBidderSeatIndex,
   };
 }
@@ -178,13 +227,33 @@ export function applyPureBid(
     typeof rngOrOptions === 'function'
       ? rngOrOptions
       : (rngOrOptions.rng ?? Math.random);
-  const submittedAtMs =
+  const nowMs =
     typeof rngOrOptions === 'function'
       ? Date.now()
-      : (rngOrOptions.submittedAtMs ?? Date.now());
+      : (rngOrOptions.nowMs ?? rngOrOptions.submittedAtMs ?? Date.now());
+  const holdMs =
+    typeof rngOrOptions === 'function'
+      ? HOLD_MS
+      : (rngOrOptions.holdMs ?? HOLD_MS);
 
-  const prevSubmission = getSeatBidStatus(state.bidHistory, seatIndex);
-  if (prevSubmission?.bid === 'skip') {
+  if (state.holdUntil != null && nowMs >= state.holdUntil) {
+    throw new Error('Hold expired; bidding is closed.');
+  }
+  if (
+    state.bidPhaseDeadlineMs != null &&
+    state.holdUntil == null &&
+    nowMs >= state.bidPhaseDeadlineMs
+  ) {
+    throw new Error('Bidding phase time cap expired.');
+  }
+
+  const nextPlayerBids = derivePlayerBids(
+    state.mode,
+    state.bidHistory,
+    state.playerBids,
+  );
+  const seatBidState = nextPlayerBids[seatIndex];
+  if (seatBidState.hasPassed) {
     throw new Error('Player has already passed and cannot bid again.');
   }
 
@@ -192,64 +261,142 @@ export function applyPureBid(
     if (!VALID_BIDS.includes(bid as (typeof VALID_BIDS)[number])) {
       throw new Error(`Invalid bid ${bid}.`);
     }
-    // [ASSUMED] A player who already submitted a numeric bid may change their bid
-    // while bidding is open, only if strictly higher than the current highest bid.
-    if (
-      prevSubmission !== null &&
-      typeof prevSubmission.bid === 'number' &&
-      state.highestBid !== null &&
-      bid <= state.highestBid
-    ) {
+    if (seatBidState.ownBid === 0) {
+      if (state.highestBid !== null && bid < state.highestBid) {
+        throw new Error(
+          `Bid ${bid} cannot be lower than current highest bid ${state.highestBid}.`,
+        );
+      }
+    } else if (bid <= seatBidState.ownBid) {
       throw new Error(
-        `Changed bid ${bid} must be higher than current highest bid ${state.highestBid}.`,
+        `Raised bid ${bid} must be higher than your current bid ${seatBidState.ownBid}.`,
       );
     }
   }
 
+  const submissionOrder = state.bidHistory.length;
   const nextAction: BidAction = {
     seatIndex,
     bid: bid === 'pass' ? 'skip' : bid,
-    submittedAtMs,
-    submissionOrder: state.bidHistory.length,
+    submissionOrder,
   };
   const nextHistory: BidAction[] = [...state.bidHistory, nextAction];
 
-  if (haveAllSeatsBid(nextHistory, state.mode)) {
-    return finalizeBiddingPhase(state, nextHistory, rng);
+  if (bid === 'pass') {
+    seatBidState.hasPassed = true;
+  } else {
+    seatBidState.ownBid = bid;
+    seatBidState.submissionOrder = submissionOrder;
   }
 
   const { highestBid, highestBidderSeatIndex } = resolveHighestBid(nextHistory);
+
+  if (!canAnyoneStillBid(nextPlayerBids, highestBidderSeatIndex)) {
+    return finalizeBiddingPhase(state, nextHistory, nextPlayerBids, rng, nowMs);
+  }
+
+  // (Confirmed) Only a strictly higher bid restarts the 8s hold; ties and in-between raises do NOT restart holdUntil.
+  let nextHoldUntil: number | null = state.holdUntil ?? null;
+  if (highestBid === null) {
+    nextHoldUntil = null;
+  } else if (
+    bid !== 'pass' &&
+    (state.highestBid === null || bid > state.highestBid)
+  ) {
+    nextHoldUntil = nowMs + holdMs;
+  }
+
   return {
     ...state,
+    holdUntil: nextHoldUntil,
     highestBid,
     highestBidderSeatIndex,
     bidHistory: nextHistory,
+    playerBids: nextPlayerBids,
     currentTurnSeatIndex: null,
   };
 }
 
-export function applyPureBidTimeout(
+export function applyPureHoldExpiry(
   state: PureMatchState,
-  rng: () => number = Math.random,
+  nowOrOptions: number | { nowMs?: number; rng?: () => number } = Date.now(),
+  rngArg: () => number = Math.random,
 ): PureMatchState {
   if (state.phase !== 'bidding') {
     throw new Error('No active bidding phase.');
   }
+  if (state.holdUntil == null) {
+    throw new Error('No active bid hold to expire.');
+  }
 
-  const nowMs = Date.now();
+  const nowMs =
+    typeof nowOrOptions === 'number'
+      ? nowOrOptions
+      : (nowOrOptions.nowMs ?? Date.now());
+  const rng =
+    typeof nowOrOptions === 'number'
+      ? rngArg
+      : (nowOrOptions.rng ?? rngArg);
+
+  if (nowMs < state.holdUntil) {
+    throw new Error('Bid hold has not expired yet.');
+  }
+
   const nextHistory: BidAction[] = [...state.bidHistory];
+  const nextPlayerBids = derivePlayerBids(
+    state.mode,
+    state.bidHistory,
+    state.playerBids,
+  );
   for (let seatIndex = 0; seatIndex < state.mode; seatIndex += 1) {
     if (getSeatBidStatus(nextHistory, seatIndex) === null) {
       nextHistory.push({
         seatIndex,
         bid: 'skip',
-        submittedAtMs: nowMs,
         submissionOrder: nextHistory.length,
       });
+      nextPlayerBids[seatIndex].hasPassed = true;
     }
   }
 
-  return finalizeBiddingPhase(state, nextHistory, rng);
+  return finalizeBiddingPhase(state, nextHistory, nextPlayerBids, rng, nowMs);
+}
+
+export function applyPureBidTimeout(
+  state: PureMatchState,
+  rngOrOptions: (() => number) | { rng?: () => number; nowMs?: number } = Math.random,
+): PureMatchState {
+  if (state.phase !== 'bidding') {
+    throw new Error('No active bidding phase.');
+  }
+
+  const rng =
+    typeof rngOrOptions === 'function'
+      ? rngOrOptions
+      : (rngOrOptions.rng ?? Math.random);
+  const nowMs =
+    typeof rngOrOptions === 'function'
+      ? Date.now()
+      : (rngOrOptions.nowMs ?? Date.now());
+
+  const nextHistory: BidAction[] = [...state.bidHistory];
+  const nextPlayerBids = derivePlayerBids(
+    state.mode,
+    state.bidHistory,
+    state.playerBids,
+  );
+  for (let seatIndex = 0; seatIndex < state.mode; seatIndex += 1) {
+    if (getSeatBidStatus(nextHistory, seatIndex) === null) {
+      nextHistory.push({
+        seatIndex,
+        bid: 'skip',
+        submissionOrder: nextHistory.length,
+      });
+      nextPlayerBids[seatIndex].hasPassed = true;
+    }
+  }
+
+  return finalizeBiddingPhase(state, nextHistory, nextPlayerBids, rng, nowMs);
 }
 
 export function applyPureTrumpChoice(

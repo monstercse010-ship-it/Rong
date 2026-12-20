@@ -1,12 +1,14 @@
 import crypto from 'node:crypto';
 import type { WebSocket } from 'ws';
 import {
-  BID_TURN_MS,
+  BID_PHASE_MAX_MS,
+  HOLD_MS,
   PLAY_TURN_MS,
   TRUMP_SELECTION_MS,
   applyPureBid,
   applyPureBidTimeout,
   applyPureCardPlay,
+  applyPureHoldExpiry,
   applyPurePlayTimeout,
   applyPureTrumpChoice,
   applyPureTrumpTimeout,
@@ -58,7 +60,9 @@ interface RoomInternal {
   lastRoundSummary: RoundSummary | null;
   statusMessage: string;
   turnTimer: ReturnType<typeof setTimeout> | null;
+  holdTimer: ReturnType<typeof setTimeout> | null;
   botTimer: ReturnType<typeof setTimeout> | null;
+  botTimers: Map<number, ReturnType<typeof setTimeout>>;
   transitionTimer: ReturnType<typeof setTimeout> | null;
   lastJokerEventId: number;
 }
@@ -73,6 +77,7 @@ export interface RoomManagerOptions {
   onMatchComplete?: (match: CompletedMatchInput) => void | Promise<void>;
   botDelayMs?: number;
   botBidDelayMs?: number;
+  bidHoldMs?: number;
   trickPauseMs?: number;
   redealPauseMs?: number;
 }
@@ -84,7 +89,10 @@ function parseDelayEnv(raw: string | undefined, fallback: number): number {
 }
 
 export const BOT_MOVE_DELAY_MS = parseDelayEnv(process.env.BOT_MOVE_DELAY_MS, 3500);
-export const BOT_BID_DELAY_MS = parseDelayEnv(process.env.BOT_BID_DELAY_MS, 1000);
+export const BOT_BID_DELAY_MS = parseDelayEnv(process.env.BOT_BID_DELAY_MS, 1500);
+export const BOT_BID_MIN_DELAY_MS = 1000;
+export const BOT_BID_MAX_DELAY_MS = 2000;
+export const BID_HOLD_MS = parseDelayEnv(process.env.BID_HOLD_MS, HOLD_MS);
 export const TRICK_PAUSE_MS = parseDelayEnv(process.env.TRICK_PAUSE_MS, 2500);
 const DEFAULT_REDEAL_PAUSE_MS = 1400;
 
@@ -94,15 +102,22 @@ export class RoomManager {
   private onMatchComplete?: (match: CompletedMatchInput) => void | Promise<void>;
   private botDelayMs: number;
   private botBidDelayMs: number;
+  private hasCustomBotBidDelay: boolean;
+  private bidHoldMs: number;
   private trickPauseMs: number;
   private redealPauseMs: number;
 
   constructor(options?: RoomManagerOptions) {
     this.onMatchComplete = options?.onMatchComplete;
     this.botDelayMs = options?.botDelayMs ?? BOT_MOVE_DELAY_MS;
+    this.hasCustomBotBidDelay =
+      options?.botBidDelayMs !== undefined ||
+      options?.botDelayMs !== undefined ||
+      Boolean(process.env.BOT_BID_DELAY_MS);
     this.botBidDelayMs =
       options?.botBidDelayMs ??
       (options?.botDelayMs !== undefined ? options.botDelayMs : BOT_BID_DELAY_MS);
+    this.bidHoldMs = options?.bidHoldMs ?? BID_HOLD_MS;
     this.trickPauseMs = options?.trickPauseMs ?? TRICK_PAUSE_MS;
     this.redealPauseMs = options?.redealPauseMs ?? DEFAULT_REDEAL_PAUSE_MS;
   }
@@ -237,7 +252,9 @@ export class RoomManager {
       lastRoundSummary: null,
       statusMessage: `${roomName} #${roomCode} created. Invite friends or add bots!`,
       turnTimer: null,
+      holdTimer: null,
       botTimer: null,
+      botTimers: new Map(),
       transitionTimer: null,
       lastJokerEventId: 0,
     };
@@ -624,14 +641,23 @@ export class RoomManager {
     }
 
     const prevRedealCount = room.match.redealCount;
+    const prevHoldUntil = room.match.holdUntil ?? null;
     try {
       const next = applyPureBid(
         room.match,
         session.seatIndex,
         bid === 'skip' ? 'pass' : bid,
-        { submittedAtMs: Date.now() },
+        { nowMs: Date.now(), holdMs: this.bidHoldMs },
       );
-      this.afterBidState(room, next, session.seatIndex, bid, false, prevRedealCount);
+      this.afterBidState(
+        room,
+        next,
+        session.seatIndex,
+        bid,
+        false,
+        prevRedealCount,
+        prevHoldUntil,
+      );
     } catch (err) {
       this.sendError(ws, err instanceof Error ? err.message : 'Invalid bid.');
     }
@@ -644,6 +670,7 @@ export class RoomManager {
     bid: number | 'skip',
     timedOut: boolean,
     prevRedealCount: number,
+    prevHoldUntil: number | null,
   ): void {
     room.match = next;
 
@@ -664,22 +691,37 @@ export class RoomManager {
       this.clearTimers(room);
       const winner = room.seats[next.highestBidderSeatIndex!];
       room.statusMessage = timedOut
-        ? `Bidding closed! ${winner.name} won the bid (${next.highestBid})! Selecting trump suit...`
+        ? `Hold expired — ${winner.name} won the bid (${next.highestBid})! Selecting trump suit...`
         : `${winner.name} won the bid (${next.highestBid})! Selecting trump suit...`;
       this.scheduleTurn(room);
       this.broadcastState(room);
       return;
     }
 
-    // Simultaneous bidding still open: keep shared 10s turnTimer running, broadcast bid immediately,
-    // and ensure next pending bot is scheduled.
-    if (actorSeat !== null) {
+    // Bidding phase remains open. Update holdTimer / turnDeadline if a new highest bid started/restarted the hold.
+    const nextHoldUntil = next.holdUntil ?? null;
+    if (nextHoldUntil !== null) {
+      room.turnDeadline = {
+        seatIndex: next.highestBidderSeatIndex!,
+        phase: 'bidding',
+        expiresAtMs: nextHoldUntil,
+        durationMs: this.bidHoldMs,
+      };
+      if (nextHoldUntil !== prevHoldUntil) {
+        this.scheduleHoldTimer(room, nextHoldUntil);
+        this.scheduleAllBotBids(room);
+      }
+      const holder = room.seats[next.highestBidderSeatIndex!];
+      const holdSecs = Math.max(1, Math.ceil(this.bidHoldMs / 1000));
+      room.statusMessage = `Bid ${next.highestBid} held by ${holder.name}. Override or wait ${holdSecs}s.`;
+    } else if (actorSeat !== null) {
       const actor = room.seats[actorSeat];
-      const bidLabel =
-        bid === 'skip' ? `${actor.name} passed.` : `${actor.name} bid ${bid}!`;
-      room.statusMessage = `${bidLabel} Waiting for remaining bids...`;
+      room.statusMessage =
+        bid === 'skip'
+          ? `${actor.name} passed.`
+          : `${actor.name} bid ${bid}!`;
     }
-    this.scheduleNextBotBid(room);
+
     this.broadcastState(room);
   }
 
@@ -855,21 +897,41 @@ export class RoomManager {
     }
 
     if (match.phase === 'bidding') {
-      room.turnDeadline = {
-        seatIndex: -1,
-        phase: 'bidding',
-        expiresAtMs: Date.now() + BID_TURN_MS,
-        durationMs: BID_TURN_MS,
-      };
+      const phaseDeadline =
+        match.bidPhaseDeadlineMs ?? Date.now() + BID_PHASE_MAX_MS;
+      room.turnDeadline =
+        match.holdUntil != null
+          ? {
+              seatIndex: match.highestBidderSeatIndex!,
+              phase: 'bidding',
+              expiresAtMs: match.holdUntil,
+              durationMs: this.bidHoldMs,
+            }
+          : {
+              seatIndex: -1,
+              phase: 'bidding',
+              expiresAtMs: phaseDeadline,
+              durationMs: BID_PHASE_MAX_MS,
+            };
+
+      const capDelayMs = Math.max(0, phaseDeadline - Date.now());
       room.turnTimer = setTimeout(() => {
         if (!room.match || room.phase !== 'bidding') {
           return;
         }
+        // If no hold is running at the 30s cap, finalize non-submitters as Pass and resolve highest bid.
+        if (room.match.holdUntil != null) {
+          return;
+        }
         const prevRedeal = room.match.redealCount;
-        const next = applyPureBidTimeout(room.match);
-        this.afterBidState(room, next, null, 'skip', true, prevRedeal);
-      }, BID_TURN_MS);
-      this.scheduleNextBotBid(room);
+        const next = applyPureBidTimeout(room.match, { nowMs: Date.now() });
+        this.afterBidState(room, next, null, 'skip', true, prevRedeal, null);
+      }, capDelayMs);
+
+      if (match.holdUntil != null) {
+        this.scheduleHoldTimer(room, match.holdUntil);
+      }
+      this.scheduleAllBotBids(room);
       return;
     }
 
@@ -920,34 +982,79 @@ export class RoomManager {
     }, durationMs);
   }
 
-  private scheduleNextBotBid(room: RoomInternal): void {
+  private scheduleHoldTimer(room: RoomInternal, holdUntil: number): void {
+    if (room.holdTimer) {
+      clearTimeout(room.holdTimer);
+      room.holdTimer = null;
+    }
+    const waitMs = Math.max(0, holdUntil - Date.now());
+    room.holdTimer = setTimeout(() => {
+      room.holdTimer = null;
+      if (
+        !room.match ||
+        room.phase !== 'bidding' ||
+        room.match.holdUntil == null
+      ) {
+        return;
+      }
+      const prevRedeal = room.match.redealCount;
+      const prevHold = room.match.holdUntil;
+      const next = applyPureHoldExpiry(room.match, Math.max(Date.now(), prevHold));
+      this.afterBidState(room, next, null, 'skip', true, prevRedeal, prevHold);
+    }, waitMs);
+  }
+
+  private scheduleAllBotBids(room: RoomInternal): void {
     const match = room.match;
-    if (!match || room.phase !== 'bidding' || room.botTimer !== null) {
+    if (!match || room.phase !== 'bidding') {
       return;
     }
+
+    // Clear existing pending bot bid timers when re-evaluating against a new highest bid
+    for (const timer of room.botTimers.values()) {
+      clearTimeout(timer);
+    }
+    room.botTimers.clear();
 
     const startOffset = (match.dealerSeatIndex + 1) % room.mode;
-    let nextBotSeat: number | null = null;
+    let botOrdinal = 0;
+
     for (let i = 0; i < room.mode; i += 1) {
-      const idx = (startOffset + i) % room.mode;
-      const seat = room.seats[idx];
-      if (
-        seat?.kind === 'bot' &&
-        getSeatBidStatus(match.bidHistory, idx) === null
-      ) {
-        nextBotSeat = idx;
-        break;
+      const seatIndex = (startOffset + i) % room.mode;
+      const seat = room.seats[seatIndex];
+      if (!seat || seat.kind !== 'bot') {
+        continue;
       }
-    }
+      if (match.highestBidderSeatIndex === seatIndex) {
+        continue;
+      }
+      const prevSub = getSeatBidStatus(match.bidHistory, seatIndex);
+      if (prevSub?.bid === 'skip') {
+        continue;
+      }
 
-    if (nextBotSeat === null) {
-      return;
-    }
+      const difficulty: BotDifficulty = seat.botDifficulty ?? 'medium';
+      const hand = match.hands[seatIndex];
+      const candidate = chooseBotBid(hand, match.highestBid, room.mode, difficulty);
 
-    room.botTimer = setTimeout(() => {
-      room.botTimer = null;
-      this.executeBotBid(room, nextBotSeat!);
-    }, this.botBidDelayMs);
+      // Bots must not override a bid that they cannot beat under their own strategy.
+      if (prevSub !== null && candidate === 'skip') {
+        continue;
+      }
+
+      const delayMs = this.hasCustomBotBidDelay
+        ? Math.max(5, this.botBidDelayMs + botOrdinal * Math.min(this.botBidDelayMs, 20))
+        : BOT_BID_MIN_DELAY_MS +
+          Math.min(800, botOrdinal * 160) +
+          Math.floor(Math.random() * 200);
+      botOrdinal += 1;
+
+      const timer = setTimeout(() => {
+        room.botTimers.delete(seatIndex);
+        this.executeBotBid(room, seatIndex);
+      }, delayMs);
+      room.botTimers.set(seatIndex, timer);
+    }
   }
 
   private executeBotBid(room: RoomInternal, seatIndex: number): void {
@@ -955,22 +1062,37 @@ export class RoomManager {
     if (!match || room.phase !== 'bidding') {
       return;
     }
-    if (getSeatBidStatus(match.bidHistory, seatIndex) !== null) {
-      this.scheduleNextBotBid(room);
+    if (match.highestBidderSeatIndex === seatIndex) {
       return;
     }
+    const prevSub = getSeatBidStatus(match.bidHistory, seatIndex);
+    if (prevSub?.bid === 'skip') {
+      return;
+    }
+
     const seat = room.seats[seatIndex];
     const difficulty: BotDifficulty = seat.botDifficulty ?? 'medium';
     const hand = match.hands[seatIndex];
-    const prevRedeal = match.redealCount;
     const botBid = chooseBotBid(hand, match.highestBid, room.mode, difficulty);
-    const next = applyPureBid(
-      match,
-      seatIndex,
-      botBid === 'skip' ? 'pass' : botBid,
-      { submittedAtMs: Date.now() },
-    );
-    this.afterBidState(room, next, seatIndex, botBid, false, prevRedeal);
+
+    // If this bot already submitted earlier and cannot beat the current bid, do not pass/override.
+    if (prevSub !== null && botBid === 'skip') {
+      return;
+    }
+
+    const prevRedeal = match.redealCount;
+    const prevHold = match.holdUntil ?? null;
+    try {
+      const next = applyPureBid(
+        match,
+        seatIndex,
+        botBid === 'skip' ? 'pass' : botBid,
+        { nowMs: Date.now(), holdMs: this.bidHoldMs },
+      );
+      this.afterBidState(room, next, seatIndex, botBid, false, prevRedeal, prevHold);
+    } catch {
+      // Hold may have just expired or been overridden in the same tick; skip cleanly.
+    }
   }
 
   private executeBotTurn(
@@ -1015,10 +1137,18 @@ export class RoomManager {
       clearTimeout(room.turnTimer);
       room.turnTimer = null;
     }
+    if (room.holdTimer) {
+      clearTimeout(room.holdTimer);
+      room.holdTimer = null;
+    }
     if (room.botTimer) {
       clearTimeout(room.botTimer);
       room.botTimer = null;
     }
+    for (const timer of room.botTimers.values()) {
+      clearTimeout(timer);
+    }
+    room.botTimers.clear();
     if (room.transitionTimer) {
       clearTimeout(room.transitionTimer);
       room.transitionTimer = null;
@@ -1090,6 +1220,7 @@ export class RoomManager {
           ? null
           : (match?.currentTurnSeatIndex ?? null),
       turnDeadline: room.turnDeadline,
+      holdUntil: match?.holdUntil ?? null,
       highestBid: match?.highestBid ?? null,
       highestBidderSeatIndex: match?.highestBidderSeatIndex ?? null,
       bidHistory: match ? [...match.bidHistory] : [],

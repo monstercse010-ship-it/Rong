@@ -71,6 +71,15 @@ export interface BidAction {
   submissionOrder?: number;
 }
 
+export interface PlayerBidState {
+  seatIndex: number;
+  hasPassed: boolean;
+  /** Current highest bid placed by this seat (0 if none yet, otherwise 5..9). */
+  ownBid: number;
+  /** Submission sequence number of this seat's latest accepted bid, or null. */
+  submissionOrder: number | null;
+}
+
 export interface PlayedCard {
   seatIndex: number;
   card: Card;
@@ -120,6 +129,8 @@ export interface RoomView {
   legalCardIds: string[];
   currentTurnSeatIndex: number | null;
   turnDeadline: TurnDeadline | null;
+  /** Server epoch ms when the current 8s highest-bid hold expires (null if no bid held yet). */
+  holdUntil?: number | null;
   highestBid: number | null;
   highestBidderSeatIndex: number | null;
   bidHistory: BidAction[];

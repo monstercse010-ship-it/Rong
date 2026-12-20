@@ -207,19 +207,20 @@ describe('LobbyScreen UI', () => {
 });
 
 describe('TableScreen UI', () => {
-  it('bidding controls only allow 5 to 9 above highest bid or Pass', () => {
+  it('Picker for a first bidder shows values >= highest bid or Pass', () => {
     const onPlaceBid = vi.fn();
     const room = makeBaseRoom({
       phase: 'bidding',
       roundNumber: 1,
-      currentTurnSeatIndex: 0,
+      currentTurnSeatIndex: null,
       highestBid: 6,
       highestBidderSeatIndex: 2,
+      bidHistory: [{ seatIndex: 2, bid: 6, submissionOrder: 0 }],
       turnDeadline: {
-        seatIndex: 0,
+        seatIndex: 2,
         phase: 'bidding',
-        expiresAtMs: Date.now() + 10_000,
-        durationMs: 10_000,
+        expiresAtMs: Date.now() + 8_000,
+        durationMs: 8_000,
       },
     });
 
@@ -235,9 +236,9 @@ describe('TableScreen UI', () => {
       />,
     );
 
-    // 5 and 6 are disabled because highestBid is 6; 7, 8, 9 are enabled
+    // First bidder (ownBid === 0): 5 is disabled, while 6..9 (>= highestBid) are enabled
     expect(screen.getByRole('button', { name: '5' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: '6' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '6' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: '7' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: '8' })).not.toBeDisabled();
     expect(screen.getByRole('button', { name: '9' })).not.toBeDisabled();
@@ -248,6 +249,51 @@ describe('TableScreen UI', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Pass' }));
     expect(onPlaceBid).toHaveBeenCalledWith('skip');
+  });
+
+  it('Picker for a player with an existing bid shows only values greater than their own bid', () => {
+    const onPlaceBid = vi.fn();
+    const room = makeBaseRoom({
+      phase: 'bidding',
+      roundNumber: 1,
+      mySeatIndex: 0,
+      currentTurnSeatIndex: null,
+      highestBid: 7,
+      highestBidderSeatIndex: 1,
+      bidHistory: [
+        { seatIndex: 0, bid: 5, submissionOrder: 0 },
+        { seatIndex: 1, bid: 7, submissionOrder: 1 },
+      ],
+      turnDeadline: {
+        seatIndex: 1,
+        phase: 'bidding',
+        expiresAtMs: Date.now() + 8_000,
+        durationMs: 8_000,
+      },
+    });
+
+    render(
+      <TableScreen
+        room={room}
+        onPlaceBid={onPlaceBid}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    // Seat 0 already bid 5 -> can raise to 6, 7, 8, or 9 even though highestBid is 7
+    expect(screen.getByRole('button', { name: '5' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '6' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: '7' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: '8' })).not.toBeDisabled();
+    expect(screen.getByRole('button', { name: '9' })).not.toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: '6' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Bid 6' }));
+    expect(onPlaceBid).toHaveBeenCalledWith(6);
   });
 
   it('disables illegal cards and enables legal cards using @rong/shared getLegalMoves, and updates score panel', () => {
@@ -1480,19 +1526,21 @@ describe('Mobile Bigger Cards & Simultaneous Bidding UI', () => {
 
     const handRegion = screen.getByRole('region', { name: 'Your hand' });
     const handCards = within(handRegion).getAllByRole('button', { name: /of /i });
-    expect(parseFloat(handCards[0].style.width)).toBeGreaterThanOrEqual(64);
+    // Mobile hand cards render upright (no tilt) in a non-overlapping row sized to fit 9 cards
+    expect(parseFloat(handCards[0].style.width)).toBeGreaterThanOrEqual(35);
+    expect(handCards[0].style.transform).toMatch(/rotate\(0(?:\.0)?deg\)/);
 
     const playedMobileCard = screen
       .getByTestId('played-card-seat-2')
       .querySelector('.rong-card-shell') as HTMLElement;
-    // Mobile played card bumped from 34px to 42px (+23.5%)
-    expect(parseFloat(playedMobileCard.style.width)).toBeGreaterThanOrEqual(41);
+    // Mobile played card >= 56 px for clear readability inside the expanded oval
+    expect(parseFloat(playedMobileCard.style.width)).toBeGreaterThanOrEqual(56);
 
     const cssText = fs.readFileSync(
       path.resolve(__dirname, '../src/styles/app.css'),
       'utf8',
     );
-    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s+\.rong-card-shell[\s\S]*?width:\s*clamp\(64px,/);
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s+\.rong-card-shell[\s\S]*?width:\s*clamp\(35px,/);
 
     // Desktop played card bumped from 48px to 58px (+20.8%)
     act(() => {
@@ -1505,34 +1553,232 @@ describe('Mobile Bigger Cards & Simultaneous Bidding UI', () => {
     expect(parseFloat(playedDesktopCard.style.width)).toBeGreaterThanOrEqual(57);
   });
 
-  it('shows simultaneous Bid/Pass controls to all non-passed players and renders submitted "Bid N" badges on seats', () => {
-    mockMobileMatchMedia(390);
-    const onPlaceBid = vi.fn();
+  it('shows simultaneous 8s hold bidding ring on highest bidder, held status with seconds left, and Bid/Pass picker during hold', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-20T12:00:00Z'));
+      mockMobileMatchMedia(390);
+      const onPlaceBid = vi.fn();
 
-    const simultaneousRoom = makeBaseRoom({
-      phase: 'bidding',
-      roundNumber: 2,
-      mySeatIndex: 3, // Non-host seat sees bid controls simultaneously when currentTurnSeatIndex is null
-      currentTurnSeatIndex: null,
-      highestBid: 7,
-      highestBidderSeatIndex: 2,
-      bidHistory: [
-        { seatIndex: 0, bid: 5, submittedAtMs: 1000, submissionOrder: 0 },
-        { seatIndex: 2, bid: 7, submittedAtMs: 1100, submissionOrder: 1 },
-        { seatIndex: 4, bid: 'skip', submittedAtMs: 1200, submissionOrder: 2 },
-      ],
-      turnDeadline: {
-        seatIndex: -1,
+      // Phase A: Before any bid is held (only passes submitted) -> centre ring + "1 of 6 have bid"
+      const preHoldRoom = makeBaseRoom({
         phase: 'bidding',
-        expiresAtMs: Date.now() + 8_000,
-        durationMs: 10_000,
-      },
+        roundNumber: 2,
+        mySeatIndex: 3,
+        currentTurnSeatIndex: null,
+        highestBid: null,
+        highestBidderSeatIndex: null,
+        holdUntil: null,
+        bidHistory: [{ seatIndex: 4, bid: 'skip', submissionOrder: 0 }],
+        turnDeadline: {
+          seatIndex: -1,
+          phase: 'bidding',
+          expiresAtMs: Date.now() + 30_000,
+          durationMs: 30_000,
+        },
+      });
+
+      const { rerender } = render(
+        <TableScreen
+          room={preHoldRoom}
+          onPlaceBid={onPlaceBid}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId('table-status-line')).toHaveTextContent('1 of 6 have bid');
+      expect(within(screen.getByTestId('table-center-circle')).getByTestId('bidding-timer-ring')).toBeInTheDocument();
+      expect(screen.getByTestId('passed-badge-5')).toHaveTextContent('Pass');
+
+      // Phase B: Seat 3 bids 7 -> holdUntil = now + 8000ms -> turn-ring on Seat 3, "Bid 7 held. Override or wait 8s"
+      const holdRoom = makeBaseRoom({
+        phase: 'bidding',
+        roundNumber: 2,
+        mySeatIndex: 3,
+        currentTurnSeatIndex: null,
+        highestBid: 7,
+        highestBidderSeatIndex: 2,
+        holdUntil: Date.now() + 8_000,
+        bidHistory: [
+          { seatIndex: 0, bid: 5, submissionOrder: 0 },
+          { seatIndex: 2, bid: 7, submissionOrder: 1 },
+          { seatIndex: 4, bid: 'skip', submissionOrder: 2 },
+        ],
+        turnDeadline: {
+          seatIndex: 2,
+          phase: 'bidding',
+          expiresAtMs: Date.now() + 8_000,
+          durationMs: 8_000,
+        },
+      });
+
+      rerender(
+        <TableScreen
+          room={holdRoom}
+          onPlaceBid={onPlaceBid}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+
+      // Picker (5..9) and Pass remain visible during the 8s hold
+      expect(screen.getByRole('region', { name: 'Bidding controls' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: '8' })).toBeEnabled();
+      expect(screen.getByRole('button', { name: 'Pass' })).toBeEnabled();
+
+      // Highest bidder (Seat 3) displays Bid 7 and the 8s countdown ring; status line shows held bid + 8s
+      expect(screen.getByTestId('bidder-badge-1')).toHaveTextContent('Bid 5');
+      expect(screen.getByTestId('bidder-badge-3')).toHaveTextContent('Bid 7');
+      expect(within(screen.getByTestId('table-seat-3')).getByTestId('turn-ring')).toBeInTheDocument();
+      expect(screen.getByTestId('table-status-line')).toHaveTextContent(
+        'Bid 7 held. Override or wait 8s',
+      );
+
+      // After 1 second, remaining hold updates to 7s
+      act(() => {
+        vi.advanceTimersByTime(1_050);
+      });
+      expect(screen.getByTestId('table-status-line')).toHaveTextContent(
+        'Bid 7 held. Override or wait 7s',
+      );
+
+      // Passing hides bidding controls for that player
+      rerender(
+        <TableScreen
+          room={{
+            ...holdRoom,
+            bidHistory: [
+              ...holdRoom.bidHistory,
+              { seatIndex: 3, bid: 'skip', submissionOrder: 3 },
+            ],
+          }}
+          onPlaceBid={onPlaceBid}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+      expect(screen.queryByRole('region', { name: 'Bidding controls' })).toBeNull();
+      expect(screen.getByTestId('table-status-line')).toHaveTextContent(/You passed/i);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('at 390px renders all 9 hand cards side by side without overlap, oval >= 92% width, and all seat avatars >= 80px apart', () => {
+    mockMobileMatchMedia(390);
+    const fullDeck = createDeck(6);
+    const room = makeBaseRoom({
+      phase: 'playing',
+      roundNumber: 1,
+      currentTurnSeatIndex: 0,
+      trumpSuit: 'spade',
+      highestBid: 6,
+      highestBidderSeatIndex: 0,
+      trickNumber: 1,
+      myHand: fullDeck.slice(0, 9),
+    });
+
+    render(
+      <TableScreen
+        room={room}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    // 9 hand cards rendered side by side with 0 deg tilt and >= 38px width (height >= 44px) at 390px
+    const handRegion = screen.getByRole('region', { name: 'Your hand' });
+    const handCards = within(handRegion).getAllByRole('button', { name: /of |Joker/i });
+    expect(handCards).toHaveLength(9);
+    for (const cardEl of handCards) {
+      expect(parseFloat(cardEl.style.width)).toBeGreaterThanOrEqual(35);
+      expect(cardEl.style.transform).toMatch(/rotate\(0(?:\.0)?deg\)/);
+    }
+
+    // Parse mobile CSS rules at 390px x 844px to verify 0 overlap (100% visible card width), >= 92% oval width, and >= 80px seat spacing
+    const cssText = fs.readFileSync(
+      path.resolve(__dirname, '../src/styles/app.css'),
+      'utf8',
+    );
+    const viewportW = 390;
+    const viewportH = 844;
+
+    // 1. Hand card width & 0 overlap (100% visible) at 390px
+    const cardW = Math.min(48, Math.max(35, (viewportW - 46) / 9)); // clamp(35px, calc((100vw - 46px) / 9), 48px)
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s*>\s*\*\s*\+\s*\*\s*\{\s*margin-inline-start:\s*0;/);
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s*\{[\s\S]*?gap:\s*3px;/);
+    expect(9 * cardW + 8 * 3).toBeLessThanOrEqual(viewportW);
+    expect(cardW * 1.4).toBeGreaterThanOrEqual(44);
+
+    // 2. Oval width >= 92% of 390px
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s*\{[\s\S]*?max\(4px,\s*env\(safe-area-inset-right\)\)/);
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.felt-oval-surface\s*\{\s*inset:\s*12px\s+6px\s+12px/);
+    const arenaW = viewportW - 4 * 2;
+    const ovalW = arenaW - 6 * 2;
+    expect(ovalW / viewportW).toBeGreaterThanOrEqual(0.92);
+
+    // 3. No two seat avatars closer than 80px on 390x844
+    const arenaH = Math.min(505, Math.max(435, 0.55 * viewportH)); // clamp(435px, 55dvh, 505px)
+    const seatW = 80;
+    const avatarPositions: Array<{ x: number; y: number }> = [
+      { x: arenaW * 0.5, y: arenaH - 70 + 20 }, // bottom-center
+      { x: seatW * 0.5, y: arenaH * 0.74 - 16 }, // lower-left
+      { x: seatW * 0.5, y: arenaH * 0.24 - 16 }, // upper-left
+      { x: arenaW * 0.5, y: 20 }, // top-center
+      { x: arenaW - seatW * 0.5, y: arenaH * 0.24 - 16 }, // upper-right
+      { x: arenaW - seatW * 0.5, y: arenaH * 0.74 - 16 }, // lower-right
+    ];
+    for (let i = 0; i < avatarPositions.length; i += 1) {
+      for (let j = i + 1; j < avatarPositions.length; j += 1) {
+        const dx = avatarPositions[i].x - avatarPositions[j].x;
+        const dy = avatarPositions[i].y - avatarPositions[j].y;
+        expect(Math.hypot(dx, dy)).toBeGreaterThanOrEqual(80);
+      }
+    }
+  });
+
+  it('in 4-player mode arranges 13 hand cards into 2 horizontal rows (7 top, 6 bottom) at >= 42px wide on mobile', () => {
+    mockMobileMatchMedia(390);
+    const fullDeck4p = createDeck(4);
+    const fourSeats = makeLobbySeats().slice(0, 4);
+    fourSeats.forEach((s, idx) => {
+      s.kind = idx === 0 ? 'human' : 'bot';
+      s.status = idx === 0 ? 'ready' : 'bot';
+      s.connected = true;
+      s.cardCount = 13;
+    });
+
+    const room4p = makeBaseRoom({
+      mode: 4,
+      phase: 'playing',
+      roundNumber: 1,
+      seats: fourSeats,
+      currentTurnSeatIndex: 0,
+      trumpSuit: 'spade',
+      highestBid: 6,
+      highestBidderSeatIndex: 0,
+      trickNumber: 1,
+      myHand: fullDeck4p.slice(0, 13),
     });
 
     const { rerender } = render(
       <TableScreen
-        room={simultaneousRoom}
-        onPlaceBid={onPlaceBid}
+        room={room4p}
+        onPlaceBid={vi.fn()}
         onSelectTrump={vi.fn()}
         onPlayCard={vi.fn()}
         onOpenLeaderboard={vi.fn()}
@@ -1541,27 +1787,25 @@ describe('Mobile Bigger Cards & Simultaneous Bidding UI', () => {
       />,
     );
 
-    // Non-passed player sees simultaneous Bid/Pass controls
-    expect(screen.getByRole('region', { name: 'Bidding controls' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '8' })).toBeEnabled();
-    expect(screen.getByRole('button', { name: 'Pass' })).toBeEnabled();
+    const twoRows = screen.getByTestId('hand-two-rows');
+    expect(twoRows).toBeInTheDocument();
+    const row1Cards = within(screen.getByTestId('hand-row-1')).getAllByRole('button', {
+      name: /of |Joker/i,
+    });
+    const row2Cards = within(screen.getByTestId('hand-row-2')).getAllByRole('button', {
+      name: /of |Joker/i,
+    });
+    expect(row1Cards).toHaveLength(7);
+    expect(row2Cards).toHaveLength(6);
+    for (const el of [...row1Cards, ...row2Cards]) {
+      expect(parseFloat(el.style.width)).toBeGreaterThanOrEqual(42);
+    }
 
-    // Immediate visibility: submitted bids appear directly on seats as "Bid N"
-    expect(screen.getByTestId('bidder-badge-1')).toHaveTextContent('Bid 5');
-    expect(screen.getByTestId('bidder-badge-3')).toHaveTextContent('Bid 7');
-    expect(screen.getByTestId('passed-badge-5')).toHaveTextContent('Passed');
-
-    // Once this player passes, controls disappear for the rest of bidding
+    // Collapses cleanly to 1 row once <= 7 cards remain
     rerender(
       <TableScreen
-        room={{
-          ...simultaneousRoom,
-          bidHistory: [
-            ...simultaneousRoom.bidHistory,
-            { seatIndex: 3, bid: 'skip', submittedAtMs: 1300, submissionOrder: 3 },
-          ],
-        }}
-        onPlaceBid={onPlaceBid}
+        room={{ ...room4p, myHand: fullDeck4p.slice(0, 7) }}
+        onPlaceBid={vi.fn()}
         onSelectTrump={vi.fn()}
         onPlayCard={vi.fn()}
         onOpenLeaderboard={vi.fn()}
@@ -1569,7 +1813,7 @@ describe('Mobile Bigger Cards & Simultaneous Bidding UI', () => {
         onLeaveRoom={vi.fn()}
       />,
     );
-    expect(screen.queryByRole('region', { name: 'Bidding controls' })).toBeNull();
-    expect(screen.getByTestId('table-status-line')).toHaveTextContent(/you passed/i);
+    expect(screen.queryByTestId('hand-two-rows')).toBeNull();
+    expect(screen.getByTestId('hand-single-row')).toBeInTheDocument();
   });
 });

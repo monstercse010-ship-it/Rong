@@ -1371,6 +1371,13 @@ dialog::backdrop {
   padding: 0.2rem;
 }
 
+.turn-ring.center-bidding-ring,
+.table-page.is-mobile .turn-ring.center-bidding-ring {
+  inset: -6px;
+  inline-size: calc(100% + 12px);
+  block-size: calc(100% + 12px);
+}
+
 .center-trump-symbol {
   font-size: 1.35rem;
   line-height: 1;
@@ -1640,12 +1647,12 @@ dialog::backdrop {
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1024px) {
   .table-page {
     overflow-x: hidden;
-    gap: 0.28rem;
+    gap: 0.25rem;
     padding:
-      max(0.35rem, env(safe-area-inset-top))
-      max(0.4rem, env(safe-area-inset-right))
-      max(0.4rem, env(safe-area-inset-bottom))
-      max(0.4rem, env(safe-area-inset-left));
+      max(0.3rem, env(safe-area-inset-top))
+      max(4px, env(safe-area-inset-right))
+      max(0.35rem, env(safe-area-inset-bottom))
+      max(4px, env(safe-area-inset-left));
   }
 
   .table-page .icon-round-btn {
@@ -1662,22 +1669,40 @@ dialog::backdrop {
 
   .table-page .score-capsule {
     font-size: 0.84rem;
-    padding: 0.38rem 0.78rem;
+    padding: 0.36rem 0.78rem;
     gap: 0.45rem;
   }
 
   .table-page .felt-oval-arena {
     max-inline-size: min(100%, 500px);
-    block-size: clamp(365px, 47dvh, 440px);
+    block-size: clamp(435px, 55dvh, 505px);
   }
 
   .table-page .felt-oval-surface {
-    inset: 24px 18px 22px;
+    inset: 12px 6px 12px;
     border-width: 8px;
   }
 
   .table-page .table-seat {
-    inline-size: 64px;
+    inline-size: 80px;
+  }
+
+  .table-page .seat-slot-top-center {
+    inset-block-start: 0;
+  }
+
+  .table-page .seat-slot-bottom-center {
+    inset-block-end: 0;
+  }
+
+  .table-page .seat-slot-upper-left,
+  .table-page .seat-slot-upper-right {
+    inset-block-start: 24%;
+  }
+
+  .table-page .seat-slot-lower-left,
+  .table-page .seat-slot-lower-right {
+    inset-block-start: 74%;
   }
 
   .table-page .table-seat-avatar {
@@ -1694,7 +1719,7 @@ dialog::backdrop {
 
   .table-page .table-seat-name {
     font-size: 12px;
-    max-inline-size: 72px;
+    max-inline-size: 84px;
   }
 
   .table-page .table-seat-cards {
@@ -1702,43 +1727,57 @@ dialog::backdrop {
   }
 
   .table-page .table-center-circle {
-    inline-size: 72px;
-    block-size: 72px;
+    inline-size: 60px;
+    block-size: 60px;
   }
 
   .table-page .center-trump-symbol {
-    font-size: 1.18rem;
+    font-size: 1.08rem;
   }
 
   .table-page .center-bid-text {
-    font-size: 11px;
+    font-size: 10.5px;
   }
 
   .table-page .center-trick-count {
-    font-size: 12px;
+    font-size: 11.5px;
+  }
+
+  .table-page .played-trick-card .rong-card-shell {
+    min-inline-size: 56px;
   }
 
   .table-page .played-slot-top-center {
-    inset-block-start: 31%;
+    inset-block-start: 29%;
   }
 
   .table-page .played-slot-bottom-center {
-    inset-block-start: 68%;
+    inset-block-start: 70.5%;
   }
 
-  .table-page .played-slot-lower-left,
-  .table-page .played-slot-upper-left {
-    inset-inline-start: 26%;
+  .table-page .played-slot-upper-left,
+  .table-page .played-slot-lower-left {
+    inset-inline-start: 27%;
   }
 
   .table-page .played-slot-upper-right,
   .table-page .played-slot-lower-right {
-    inset-inline-start: 74%;
+    inset-inline-start: 73%;
+  }
+
+  .table-page .played-slot-upper-left,
+  .table-page .played-slot-upper-right {
+    inset-block-start: 35%;
+  }
+
+  .table-page .played-slot-lower-left,
+  .table-page .played-slot-lower-right {
+    inset-block-start: 65%;
   }
 
   .table-page .played-card-nametag {
     font-size: 11px;
-    max-inline-size: 58px;
+    max-inline-size: 66px;
   }
 
   .table-page .bid-num-btn,
@@ -1749,59 +1788,86 @@ dialog::backdrop {
   }
 
   .table-page .hand-dock {
-    padding: 0.32rem 0.25rem 0.4rem;
-    gap: 0.32rem;
+    padding: 0.36rem 6px 0.42rem;
+    gap: 0.34rem;
   }
 
   .table-page .hand-cards-fan {
     max-inline-size: 100%;
-    padding-block: 4px 10px;
-  }
-
-  .table-page .hand-cards-fan > * + * {
-    margin-inline-start: clamp(-36px, -9.2vw, -32px);
-  }
-
-  .table-page .hand-cards-fan:has(> :nth-child(11)) > * + * {
-    margin-inline-start: clamp(-46px, -11.6vw, -40px);
+    padding-block: 2px;
+    gap: 3px;
   }
 
   .table-page .hand-cards-fan .rong-card-shell {
-    width: clamp(64px, 16.5vw, 72px) !important;
-    min-inline-size: 64px;
+    width: clamp(35px, calc((100vw - 46px) / 9), 48px) !important;
+    min-inline-size: 0;
     min-block-size: 44px;
+  }
+
+  .table-page .hand-cards-fan > * + * {
+    margin-inline-start: 0;
+  }
+
+  .table-page.has-two-row-hand .hand-cards-fan {
+    gap: 4px;
+  }
+
+  .table-page.has-two-row-hand .hand-cards-fan .rong-card-shell {
+    width: clamp(42px, calc((100vw - 56px) / 7), 52px) !important;
+  }
+
+  .table-page.has-two-row-hand .felt-oval-arena {
+    block-size: clamp(420px, 52dvh, 485px);
   }
 }
 
 /* Explicit .is-mobile mirrors the breakpoint media query from TableScreen's useIsMobile hook */
 .table-page.is-mobile {
   overflow-x: hidden;
-  gap: 0.28rem;
+  gap: 0.25rem;
   padding:
-    max(0.35rem, env(safe-area-inset-top))
-    max(0.4rem, env(safe-area-inset-right))
-    max(0.4rem, env(safe-area-inset-bottom))
-    max(0.4rem, env(safe-area-inset-left));
+    max(0.3rem, env(safe-area-inset-top))
+    max(4px, env(safe-area-inset-right))
+    max(0.35rem, env(safe-area-inset-bottom))
+    max(4px, env(safe-area-inset-left));
 }
 
 .table-page.is-mobile .score-capsule {
   font-size: 0.84rem;
-  padding: 0.38rem 0.78rem;
+  padding: 0.36rem 0.78rem;
   gap: 0.45rem;
 }
 
 .table-page.is-mobile .felt-oval-arena {
   max-inline-size: min(100%, 500px);
-  block-size: clamp(365px, 47dvh, 440px);
+  block-size: clamp(435px, 55dvh, 505px);
 }
 
 .table-page.is-mobile .felt-oval-surface {
-  inset: 24px 18px 22px;
+  inset: 12px 6px 12px;
   border-width: 8px;
 }
 
 .table-page.is-mobile .table-seat {
-  inline-size: 64px;
+  inline-size: 80px;
+}
+
+.table-page.is-mobile .seat-slot-top-center {
+  inset-block-start: 0;
+}
+
+.table-page.is-mobile .seat-slot-bottom-center {
+  inset-block-end: 0;
+}
+
+.table-page.is-mobile .seat-slot-upper-left,
+.table-page.is-mobile .seat-slot-upper-right {
+  inset-block-start: 24%;
+}
+
+.table-page.is-mobile .seat-slot-lower-left,
+.table-page.is-mobile .seat-slot-lower-right {
+  inset-block-start: 74%;
 }
 
 .table-page.is-mobile .table-seat-avatar {
@@ -1818,7 +1884,7 @@ dialog::backdrop {
 
 .table-page.is-mobile .table-seat-name {
   font-size: 12px;
-  max-inline-size: 72px;
+  max-inline-size: 84px;
 }
 
 .table-page.is-mobile .table-seat-cards {
@@ -1826,31 +1892,57 @@ dialog::backdrop {
 }
 
 .table-page.is-mobile .table-center-circle {
-  inline-size: 72px;
-  block-size: 72px;
+  inline-size: 60px;
+  block-size: 60px;
+}
+
+.table-page.is-mobile .center-trump-symbol {
+  font-size: 1.08rem;
+}
+
+.table-page.is-mobile .center-bid-text {
+  font-size: 10.5px;
+}
+
+.table-page.is-mobile .center-trick-count {
+  font-size: 11.5px;
+}
+
+.table-page.is-mobile .played-trick-card .rong-card-shell {
+  min-inline-size: 56px;
 }
 
 .table-page.is-mobile .played-slot-top-center {
-  inset-block-start: 31%;
+  inset-block-start: 29%;
 }
 
 .table-page.is-mobile .played-slot-bottom-center {
-  inset-block-start: 68%;
+  inset-block-start: 70.5%;
 }
 
-.table-page.is-mobile .played-slot-lower-left,
-.table-page.is-mobile .played-slot-upper-left {
-  inset-inline-start: 26%;
+.table-page.is-mobile .played-slot-upper-left,
+.table-page.is-mobile .played-slot-lower-left {
+  inset-inline-start: 27%;
 }
 
 .table-page.is-mobile .played-slot-upper-right,
 .table-page.is-mobile .played-slot-lower-right {
-  inset-inline-start: 74%;
+  inset-inline-start: 73%;
+}
+
+.table-page.is-mobile .played-slot-upper-left,
+.table-page.is-mobile .played-slot-upper-right {
+  inset-block-start: 35%;
+}
+
+.table-page.is-mobile .played-slot-lower-left,
+.table-page.is-mobile .played-slot-lower-right {
+  inset-block-start: 65%;
 }
 
 .table-page.is-mobile .played-card-nametag {
   font-size: 11px;
-  max-inline-size: 58px;
+  max-inline-size: 66px;
 }
 
 .table-page.is-mobile .icon-round-btn {
@@ -1873,27 +1965,59 @@ dialog::backdrop {
 }
 
 .table-page.is-mobile .hand-dock {
-  padding: 0.32rem 0.25rem 0.4rem;
-  gap: 0.32rem;
+  padding: 0.36rem 6px 0.42rem;
+  gap: 0.34rem;
 }
 
 .table-page.is-mobile .hand-cards-fan {
   max-inline-size: 100%;
-  padding-block: 4px 10px;
-}
-
-.table-page.is-mobile .hand-cards-fan > * + * {
-  margin-inline-start: clamp(-36px, -9.2vw, -32px);
-}
-
-.table-page.is-mobile .hand-cards-fan:has(> :nth-child(11)) > * + * {
-  margin-inline-start: clamp(-46px, -11.6vw, -40px);
+  padding-block: 2px;
+  gap: 3px;
 }
 
 .table-page.is-mobile .hand-cards-fan .rong-card-shell {
-  width: clamp(64px, 16.5vw, 72px) !important;
-  min-inline-size: 64px;
+  width: clamp(35px, calc((100vw - 46px) / 9), 48px) !important;
+  min-inline-size: 0;
   min-block-size: 44px;
+}
+
+.table-page.is-mobile .hand-cards-fan > * + * {
+  margin-inline-start: 0;
+}
+
+.table-page.is-mobile.has-two-row-hand .hand-cards-fan {
+  gap: 4px;
+}
+
+.table-page.is-mobile.has-two-row-hand .hand-cards-fan .rong-card-shell {
+  width: clamp(42px, calc((100vw - 56px) / 7), 52px) !important;
+}
+
+.table-page.is-mobile.has-two-row-hand .felt-oval-arena {
+  block-size: clamp(420px, 52dvh, 485px);
+}
+
+.hand-cards-two-rows {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  inline-size: 100%;
+}
+
+.hand-cards-two-rows .hand-row-top {
+  position: relative;
+  z-index: 1;
+}
+
+.hand-cards-two-rows .hand-row-bottom {
+  position: relative;
+  z-index: 2;
+  margin-block-start: -24px;
+}
+
+.table-page.is-mobile .hand-cards-two-rows .hand-row-bottom {
+  margin-block-start: 0;
 }
 
 @keyframes dealHandIn {

@@ -75,7 +75,12 @@ describe('WebSocket end-to-end integration tests', () => {
 
   async function startTestServer(botDelayMs = 10, trickPauseMs = 10) {
     const server = http.createServer();
-    const mgr = new RoomManager({ botDelayMs, trickPauseMs, redealPauseMs: 15 });
+    const mgr = new RoomManager({
+      botDelayMs,
+      trickPauseMs,
+      redealPauseMs: 15,
+      bidHoldMs: 50,
+    });
     const wss = new WebSocketServer({ server, path: '/ws' });
     wss.on('connection', (ws) => {
       ws.on('message', (raw) => {

@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BID_PHASE_MAX_MS,
+  HOLD_MS,
   applyPureBid,
   applyPureBidTimeout,
   applyPureCardPlay,
+  applyPureHoldExpiry,
   applyPurePlayTimeout,
   applyPureTrumpTimeout,
+  canAnyoneStillBid,
   chooseBotBid,
   chooseBotCard,
   chooseBotTrump,
@@ -13,9 +17,12 @@ import {
   createDeck,
   createPureMatchState,
   dealHands,
+  derivePlayerBids,
   determineTrickWinner,
   getLegalMoves,
   getValidBids,
+  resolveHighestBid,
+  startPureRound,
   type Card,
   type PlayedCard,
   type PureMatchState,
@@ -473,48 +480,132 @@ describe('Bot difficulty levels (Easy, Medium, High)', () => {
   });
 });
 
-describe('Pure round transitions: simultaneous bidding, all-pass redeal, and timeouts', () => {
-  it('breaks ties on equal highest bids by earlier submission time', () => {
-    let state = createPureMatchState(4);
+describe('Pure round transitions: 8s hold bidding, raise relative to own bid, 30s cap, all-pass redeal, and timeouts', () => {
+  it('sets HOLD_MS to 8000, restarts hold on override, rejects bids after holdUntil, and finalizes on expiry', () => {
+    expect(HOLD_MS).toBe(8_000);
+    let state = startPureRound(createPureMatchState(4), { nowMs: 10_000 });
     expect(state.phase).toBe('bidding');
-    expect(state.currentTurnSeatIndex).toBeNull();
+    expect(state.holdUntil).toBeNull();
+    expect(state.bidPhaseDeadlineMs).toBe(10_000 + BID_PHASE_MAX_MS);
 
-    // Seat 2 bids 7 at t=1000, Seat 0 also bids 7 at t=1200 -> Seat 2 wins tie
-    state = applyPureBid(state, 2, 7, { submittedAtMs: 1000 });
-    state = applyPureBid(state, 0, 7, { submittedAtMs: 1200 });
-    expect(state.phase).toBe('bidding');
-    expect(state.highestBid).toBe(7);
-    expect(state.highestBidderSeatIndex).toBe(2);
+    // Seat 0 opens with Bid 5 at t=11_000 -> holdUntil = 19_000
+    state = applyPureBid(state, 0, 5, { nowMs: 11_000 });
+    expect(state.highestBid).toBe(5);
+    expect(state.highestBidderSeatIndex).toBe(0);
+    expect(state.holdUntil).toBe(11_000 + 8_000);
 
-    // Remaining seats pass -> bidding closes, Seat 2 chooses trump
-    state = applyPureBid(state, 1, 'pass', { submittedAtMs: 1300 });
-    state = applyPureBid(state, 3, 'pass', { submittedAtMs: 1400 });
-    expect(state.phase).toBe('trump_selection');
-    expect(state.highestBid).toBe(7);
+    // Seat 2 overrides with Bid 6 at t=14_000 -> restarts hold to 22_000
+    state = applyPureBid(state, 2, 6, { nowMs: 14_000 });
+    expect(state.highestBid).toBe(6);
     expect(state.highestBidderSeatIndex).toBe(2);
-    expect(state.currentTurnSeatIndex).toBe(2);
+    expect(state.holdUntil).toBe(14_000 + 8_000);
+
+    // Any bid at or after holdUntil (t=22_000) is rejected
+    expect(() => applyPureBid(state, 1, 7, { nowMs: 22_000 })).toThrow(/hold expired/i);
+
+    // When hold expires at t=22_000, current highest bid (Seat 2, Bid 6) is final
+    const finalized = applyPureHoldExpiry(state, 22_000);
+    expect(finalized.phase).toBe('trump_selection');
+    expect(finalized.holdUntil).toBeNull();
+    expect(finalized.highestBid).toBe(6);
+    expect(finalized.highestBidderSeatIndex).toBe(2);
+    expect(finalized.currentTurnSeatIndex).toBe(2);
   });
 
-  it('rejects bidding after passing and requires changed bids to exceed current highest bid', () => {
-    let state = createPureMatchState(4);
-    state = applyPureBid(state, 1, 'pass', { submittedAtMs: 100 });
-    expect(() => applyPureBid(state, 1, 6, { submittedAtMs: 200 })).toThrow(/already passed/i);
+  it('allows an overtaken bidder to raise relative to their own bid (6 to tie without restarting hold, then 7 to lead and restart 8s hold)', () => {
+    let state = startPureRound(createPureMatchState(4), { nowMs: 1_000 });
 
-    // Seat 0 bids 6; changing to 6 or 5 must be rejected, changing to 7 succeeds
-    state = applyPureBid(state, 0, 6, { submittedAtMs: 300 });
-    expect(() => applyPureBid(state, 0, 6, { submittedAtMs: 350 })).toThrow(/higher/i);
-    expect(() => applyPureBid(state, 0, 5, { submittedAtMs: 360 })).toThrow(/higher/i);
+    // Seat A (0) bids 5 -> holdUntil = 1_500 + 8_000 = 9_500
+    state = applyPureBid(state, 0, 5, { nowMs: 1_500 });
+    // Seat B (1) overrides with 6 -> holdUntil = 2_000 + 8_000 = 10_000
+    state = applyPureBid(state, 1, 6, { nowMs: 2_000 });
+    // Others (2, 3) pass
+    state = applyPureBid(state, 2, 'pass', { nowMs: 2_500 });
+    state = applyPureBid(state, 3, 'pass', { nowMs: 3_000 });
 
-    state = applyPureBid(state, 0, 7, { submittedAtMs: 400 });
+    // Bidding MUST remain open because Seat A has ownBid 5 < 9 and has not passed
+    expect(state.phase).toBe('bidding');
+    expect(
+      canAnyoneStillBid(
+        derivePlayerBids(state.mode, state.bidHistory, state.playerBids),
+        state.highestBidderSeatIndex,
+      ),
+    ).toBe(true);
+
+    // Seat A raises from 5 to 6 (equal to highest): accepted as tie, Seat B keeps earlier submissionOrder, hold NOT restarted
+    state = applyPureBid(state, 0, 6, { nowMs: 4_000 });
+    expect(state.phase).toBe('bidding');
+    expect(state.holdUntil).toBe(10_000);
+    expect(state.highestBid).toBe(6);
+    expect(state.highestBidderSeatIndex).toBe(1);
+    expect(state.playerBids?.[0].ownBid).toBe(6);
+
+    // Seat A raises again from 6 to 7 at t=5_000: becomes new highest bidder and restarts 8s hold to 13_000
+    state = applyPureBid(state, 0, 7, { nowMs: 5_000 });
     expect(state.highestBid).toBe(7);
     expect(state.highestBidderSeatIndex).toBe(0);
-    expect(state.phase).toBe('bidding');
+    expect(state.holdUntil).toBe(13_000);
+  });
 
-    // Seat 2 and 3 submit passes -> all 4 seats submitted -> closes immediately
-    state = applyPureBid(state, 2, 'pass', { submittedAtMs: 500 });
-    state = applyPureBid(state, 3, 'pass', { submittedAtMs: 600 });
+  it('accepts an in-between raise above ownBid without changing highest bidder or hold, and rejects <= ownBid or post-pass bids', () => {
+    let state = startPureRound(createPureMatchState(4), { nowMs: 1_000 });
+
+    // Seat 1 passes -> cannot bid again
+    state = applyPureBid(state, 1, 'pass', { nowMs: 1_200 });
+    expect(() => applyPureBid(state, 1, 6, { nowMs: 1_300 })).toThrow(/already passed/i);
+
+    // Seat 0 bids 5 at t=2_000 -> holdUntil = 10_000
+    state = applyPureBid(state, 0, 5, { nowMs: 2_000 });
+    // Trying 4 (out of range) or 5 (not > ownBid) is rejected
+    expect(() => applyPureBid(state, 0, 4, { nowMs: 2_200 })).toThrow(/Invalid bid/i);
+    expect(() => applyPureBid(state, 0, 5, { nowMs: 2_300 })).toThrow(/higher/i);
+
+    // Seat 2 bids 7 at t=3_000 -> holdUntil = 11_000
+    state = applyPureBid(state, 2, 7, { nowMs: 3_000 });
+    expect(state.holdUntil).toBe(11_000);
+
+    // Seat 0 raises from 5 to 6 (between ownBid 5 and highestBid 7): accepted, does NOT change winner or restart hold
+    state = applyPureBid(state, 0, 6, { nowMs: 4_000 });
+    expect(() => applyPureBid(state, 0, 5, { nowMs: 4_100 })).toThrow(/higher/i);
+    expect(state.holdUntil).toBe(11_000);
+    expect(state.highestBid).toBe(7);
+    expect(state.highestBidderSeatIndex).toBe(2);
+    expect(state.playerBids?.[0].ownBid).toBe(6);
+
+    // Seat 3 submits an equal FIRST bid of 7 at t=5_000 -> accepted as tie, does NOT restart holdUntil
+    state = applyPureBid(state, 3, 7, { nowMs: 5_000 });
+    expect(state.holdUntil).toBe(11_000);
+    expect(state.highestBid).toBe(7);
+    expect(state.highestBidderSeatIndex).toBe(2);
+
+    // Equal bids also resolve to lower submissionOrder directly in resolveHighestBid
+    const tieWinner = resolveHighestBid([
+      { seatIndex: 3, bid: 8, submissionOrder: 2 },
+      { seatIndex: 1, bid: 8, submissionOrder: 0 },
+    ]);
+    expect(tieWinner.highestBid).toBe(8);
+    expect(tieWinner.highestBidderSeatIndex).toBe(1);
+
+    // Seat 0 passes, Seat 3 passes -> Seat 2 leads and no other seat can bid -> closes immediately
+    state = applyPureBid(state, 0, 'pass', { nowMs: 6_000 });
+    expect(state.phase).toBe('bidding');
+    state = applyPureBid(state, 3, 'pass', { nowMs: 6_500 });
     expect(state.phase).toBe('trump_selection');
-    expect(state.highestBidderSeatIndex).toBe(0);
+    expect(state.highestBidderSeatIndex).toBe(2);
+    expect(state.holdUntil).toBeNull();
+  });
+
+  it('closes bidding at the 30-second total phase cap (applyPureBidTimeout) and resolves highest bid', () => {
+    let state = startPureRound(createPureMatchState(4), { nowMs: 1_000 });
+    expect(state.bidPhaseDeadlineMs).toBe(31_000);
+    state = applyPureBid(state, 2, 5, { nowMs: 2_000 });
+
+    state = applyPureBidTimeout(state, { nowMs: 31_000 });
+    expect(state.phase).toBe('trump_selection');
+    expect(state.highestBid).toBe(5);
+    expect(state.highestBidderSeatIndex).toBe(2);
+    expect(state.holdUntil).toBeNull();
+    expect(state.bidHistory.filter((b) => b.bid === 'skip')).toHaveLength(3);
   });
 
   it('voids the round, preserves earlier scores, and redeals when all players pass', () => {
@@ -540,26 +631,22 @@ describe('Pure round transitions: simultaneous bidding, all-pass redeal, and tim
     expect(state.hands.map((h) => h.map((c) => c.id))).not.toEqual(initialHandsSnapshot);
   });
 
-  it('handles simultaneous bid timeout (auto-pass all non-submitters), trump timeout (most-held suit), and play timeout (High-bot legal card)', () => {
-    let state = createPureMatchState(4);
-    state = applyPureBid(state, 0, 6);
-    // Remaining 3 seats have not submitted when 10s bidding timer expires -> all treated as Pass
-    state = applyPureBidTimeout(state);
+  it('handles trump timeout (most-held suit) and play timeout (High-bot legal card)', () => {
+    let state = startPureRound(createPureMatchState(4), { nowMs: 1_000 });
+    state = applyPureBid(state, 0, 6, { nowMs: 1_500 });
+    state = applyPureHoldExpiry(state, 1_500 + HOLD_MS);
 
     expect(state.phase).toBe('trump_selection');
     expect(state.highestBid).toBe(6);
     expect(state.highestBidderSeatIndex).toBe(0);
-    expect(state.bidHistory.filter((b) => b.bid === 'skip')).toHaveLength(3);
 
     const expectedMostHeldSuit = chooseBotTrump(state.hands[0], 'medium', 4);
-    // Trump selection times out -> suit with most cards in hand is chosen and highest bidder leads
     state = applyPureTrumpTimeout(state);
     expect(state.phase).toBe('playing');
     expect(state.trumpSuit).toBe(expectedMostHeldSuit);
     expect(state.currentTurnSeatIndex).toBe(0);
 
     const legalBefore = getLegalMoves(state.hands[0], state.currentTrick).map((c) => c.id);
-    // Play times out -> High-level bot chooses a legal card and turn advances
     state = applyPurePlayTimeout(state);
     expect(state.currentTrick).toHaveLength(1);
     expect(legalBefore).toContain(state.currentTrick[0].card.id);

@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
+  HOLD_MS,
   SUITS,
+  countSeatsSubmitted,
   determineTrickWinner,
   getLegalMoves,
   getSeatBidStatus,
-  getValidBids,
+  getValidBidsForSeat,
   type GameMode,
   type RoomView,
   type Suit,
@@ -182,7 +184,11 @@ function MiniCardIcon() {
   );
 }
 
-function formatStatusLine(room: RoomView, mySeatIndex: number): string {
+function formatStatusLine(
+  room: RoomView,
+  mySeatIndex: number,
+  secondsLeft: number,
+): string {
   const activeIdx = room.currentTurnSeatIndex;
   const activeSeat = activeIdx !== null ? room.seats[activeIdx] : undefined;
   const activeName =
@@ -194,16 +200,32 @@ function formatStatusLine(room: RoomView, mySeatIndex: number): string {
       : `${activeName} is playing...`;
   }
   if (room.phase === 'bidding') {
+    const submittedCount = countSeatsSubmitted(room.bidHistory, room.mode);
+    const countLabel = `${submittedCount} of ${room.mode} have bid`;
     const myBid = getSeatBidStatus(room.bidHistory, mySeatIndex);
+    const holdActive =
+      room.highestBid !== null &&
+      (room.holdUntil != null || room.turnDeadline?.durationMs === HOLD_MS);
+
+    if (holdActive && room.highestBid !== null) {
+      if (myBid?.bid === 'skip') {
+        return `You passed · Bid ${room.highestBid} held (${secondsLeft}s)`;
+      }
+      if (room.highestBidderSeatIndex === mySeatIndex) {
+        return `Your Bid ${room.highestBid} held — waiting (${secondsLeft}s)`;
+      }
+      return `Bid ${room.highestBid} held. Override or wait ${secondsLeft}s`;
+    }
+
     if (myBid?.bid === 'skip') {
-      return 'You passed — waiting for other players...';
+      return `You passed · ${countLabel}`;
     }
     if (myBid && typeof myBid.bid === 'number') {
       return room.highestBidderSeatIndex === mySeatIndex
-        ? `Your bid (${myBid.bid}) leads — waiting for others...`
-        : `You bid ${myBid.bid} (highest: Bid ${room.highestBid}) — raise or Pass`;
+        ? `Your bid (${myBid.bid}) leads · ${countLabel}`
+        : `You bid ${myBid.bid} · ${countLabel}`;
     }
-    return 'All players bidding — choose 5 to 9 or Pass';
+    return `${countLabel} — choose 5 to 9 or Pass`;
   }
   if (room.phase === 'trump_selection' && activeSeat) {
     return activeIdx === mySeatIndex
@@ -331,7 +353,16 @@ export function TableScreen({
   onLeaveRoom,
 }: TableScreenProps) {
   const isMobile = useIsMobile();
-  const { secondsLeft, pct } = useCountdown(room.turnDeadline);
+  const activeDeadline: TurnDeadline | null =
+    room.phase === 'bidding' && room.holdUntil != null
+      ? {
+          seatIndex: room.highestBidderSeatIndex ?? -1,
+          phase: 'bidding',
+          expiresAtMs: room.holdUntil,
+          durationMs: HOLD_MS,
+        }
+      : room.turnDeadline;
+  const { secondsLeft, pct } = useCountdown(activeDeadline);
 
   const resolvedDealConfig: DealAnimationConfig = {
     cardIntervalMs: dealConfig?.cardIntervalMs ?? DEFAULT_DEAL_CONFIG.cardIntervalMs,
@@ -492,9 +523,15 @@ export function TableScreen({
     ? room.myHand.slice(0, dealtCountsBySeat[mySeatIndex] ?? 0)
     : room.myHand;
 
-  const validBids = getValidBids(room.highestBid);
   const myBidStatus = getSeatBidStatus(room.bidHistory, mySeatIndex);
+  const myOwnBid =
+    myBidStatus && typeof myBidStatus.bid === 'number' ? myBidStatus.bid : 0;
   const hasMySeatPassed = myBidStatus?.bid === 'skip';
+  const validBids = getValidBidsForSeat(
+    room.highestBid,
+    myOwnBid,
+    hasMySeatPassed,
+  );
   const canBidNow = !isDealing && room.phase === 'bidding' && !hasMySeatPassed;
   const [selectedBid, setSelectedBid] = useState<number | null>(
     validBids[0] ?? null,
@@ -654,9 +691,23 @@ export function TableScreen({
     : [];
   const legalSet = new Set(legalMoves.map((c) => c.id));
 
+  const isTwoRowHand = room.mode === 4 && visibleMyHand.length > 7;
+  const handRows = isTwoRowHand
+    ? [
+        visibleMyHand.slice(0, Math.ceil(visibleMyHand.length / 2)),
+        visibleMyHand.slice(Math.ceil(visibleMyHand.length / 2)),
+      ]
+    : [visibleMyHand];
+
+  const isHoldActive =
+    !isDealing &&
+    room.phase === 'bidding' &&
+    room.highestBid !== null &&
+    (room.holdUntil != null || room.turnDeadline?.durationMs === HOLD_MS);
+
   const statusLineText = isDealing
     ? `Dealing cards... (${Math.min(effectiveSettled, totalDeckCards)}/${totalDeckCards})`
-    : formatStatusLine(room, mySeatIndex);
+    : formatStatusLine(room, mySeatIndex, secondsLeft);
 
   const radius = 21;
   const circumference = 2 * Math.PI * radius;
@@ -666,7 +717,7 @@ export function TableScreen({
   return (
     <div
       data-testid="table-screen"
-      className={`table-page ${isMobile ? 'is-mobile' : ''}`}
+      className={`table-page ${isMobile ? 'is-mobile' : ''} ${isTwoRowHand ? 'has-two-row-hand' : ''}`}
     >
       <header className="table-topbar">
         <div className="topbar-menu-wrap">
@@ -887,13 +938,13 @@ export function TableScreen({
                 ? seatBidStatus.bid
                 : null;
             const seatPassed = seatBidStatus?.bid === 'skip';
+            const isHeldBidder =
+              isHoldActive && room.highestBidderSeatIndex === seat.seatIndex;
             const active =
               !isDealing &&
-              (room.phase === 'bidding'
-                ? (room.currentTurnSeatIndex !== null
-                    ? room.currentTurnSeatIndex === seat.seatIndex
-                    : isMe && canBidNow)
-                : room.currentTurnSeatIndex === seat.seatIndex);
+              (isHeldBidder ||
+                (room.phase !== 'bidding' &&
+                  room.currentTurnSeatIndex === seat.seatIndex));
             const isLeadingBidder =
               room.highestBid !== null &&
               room.highestBidderSeatIndex === seat.seatIndex;
@@ -934,7 +985,7 @@ export function TableScreen({
                     className="seat-passed-badge"
                     data-testid={`passed-badge-${seat.seatIndex + 1}`}
                   >
-                    Passed
+                    Pass
                   </span>
                 )}
 
@@ -1020,7 +1071,7 @@ export function TableScreen({
                   <div className="played-card-frame">
                     <Card
                       face={play.card}
-                      size={isMobile ? 41 : 58}
+                      size={isMobile ? 56 : 60}
                       className={isJoker ? 'is-joker-card' : undefined}
                       isTrump={
                         play.card.kind === 'standard' &&
@@ -1041,6 +1092,32 @@ export function TableScreen({
             data-testid="table-center-circle"
             aria-label="Round info"
           >
+            {!isDealing &&
+              room.phase === 'bidding' &&
+              !isHoldActive &&
+              activeDeadline && (
+              <svg
+                className="turn-ring center-bidding-ring"
+                data-testid="bidding-timer-ring"
+                viewBox="0 0 48 48"
+                aria-hidden="true"
+              >
+                <circle
+                  className="turn-ring-track"
+                  cx="24"
+                  cy="24"
+                  r={radius}
+                />
+                <circle
+                  className="turn-ring-progress"
+                  cx="24"
+                  cy="24"
+                  r={radius}
+                  strokeDasharray={circumference}
+                  strokeDashoffset={dashOffset}
+                />
+              </svg>
+            )}
             <span
               className={`center-trump-symbol ${
                 room.trumpSuit && SUIT_META[room.trumpSuit].isRed
@@ -1153,7 +1230,10 @@ export function TableScreen({
           aria-live="polite"
         >
           {statusLineText}
-          {!isDealing && (isMyTurn || canBidNow) && room.turnDeadline
+          {!isDealing &&
+          !isHoldActive &&
+          (isMyTurn || canBidNow) &&
+          activeDeadline
             ? ` (${secondsLeft}s)`
             : ''}
         </p>
@@ -1204,6 +1284,7 @@ export function TableScreen({
               <button
                 type="button"
                 className="btn"
+                disabled={room.highestBidderSeatIndex === mySeatIndex}
                 onClick={() => {
                   if (!isDealing) {
                     onPlaceBid('skip');
@@ -1246,43 +1327,54 @@ export function TableScreen({
 
         <div
           key={`hand-rd-${room.roundNumber}`}
-          className={`hand-cards-fan ${isDealing ? 'is-dealing-hand' : 'hand-deal-anim'} ${isPlayingTurn ? 'is-my-play-turn' : ''}`}
+          className={isTwoRowHand ? 'hand-cards-two-rows' : 'hand-cards-single-row'}
+          data-testid={isTwoRowHand ? 'hand-two-rows' : 'hand-single-row'}
         >
-          {visibleMyHand.map((card, idx) => {
-            const isLegal = isPlayingTurn && legalSet.has(card.id);
-            const isDisabled = !isPlayingTurn || !isLegal;
-            const mid = (visibleMyHand.length - 1) / 2;
-            const offsetFromMid = idx - mid;
-            const angle = offsetFromMid * (isMobile ? 1.8 : 1.6);
-            const arcY = Math.pow(Math.abs(offsetFromMid), 1.6) * (isMobile ? 0.75 : 0.9);
-            return (
-              <Card
-                key={card.id}
-                face={card}
-                size={66}
-                interactive
-                playable={isLegal}
-                disabled={isDisabled}
-                className={[
-                  card.kind === 'joker' ? 'is-joker-card' : '',
-                  isDealing ? 'dealt-card-arrive' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-                isTrump={
-                  card.kind === 'standard' && card.suit === room.trumpSuit
-                }
-                style={{
-                  transform: `translateY(${arcY.toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`,
-                }}
-                onClick={() => {
-                  if (!isDealing && isLegal) {
-                    onPlayCard(card.id);
-                  }
-                }}
-              />
-            );
-          })}
+          {handRows.map((rowCards, rowIdx) => (
+            <div
+              key={`row-${rowIdx}`}
+              data-testid={isTwoRowHand ? `hand-row-${rowIdx + 1}` : undefined}
+              className={`hand-cards-fan ${isTwoRowHand ? (rowIdx === 0 ? 'hand-row-top' : 'hand-row-bottom') : ''} ${isDealing ? 'is-dealing-hand' : 'hand-deal-anim'} ${isPlayingTurn ? 'is-my-play-turn' : ''}`.trim()}
+            >
+              {rowCards.map((card, idx) => {
+                const isLegal = isPlayingTurn && legalSet.has(card.id);
+                const isDisabled = !isPlayingTurn || !isLegal;
+                const mid = (rowCards.length - 1) / 2;
+                const offsetFromMid = idx - mid;
+                const angle = isMobile ? 0 : offsetFromMid * 1.6;
+                const arcY = isMobile
+                  ? 0
+                  : Math.pow(Math.abs(offsetFromMid), 1.6) * 0.9;
+                return (
+                  <Card
+                    key={card.id}
+                    face={card}
+                    size={isMobile ? (isTwoRowHand ? 46 : 39) : 66}
+                    interactive
+                    playable={isLegal}
+                    disabled={isDisabled}
+                    className={[
+                      card.kind === 'joker' ? 'is-joker-card' : '',
+                      isDealing ? 'dealt-card-arrive' : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' ')}
+                    isTrump={
+                      card.kind === 'standard' && card.suit === room.trumpSuit
+                    }
+                    style={{
+                      transform: `translateY(${arcY.toFixed(1)}px) rotate(${angle.toFixed(1)}deg)`,
+                    }}
+                    onClick={() => {
+                      if (!isDealing && isLegal) {
+                        onPlayCard(card.id);
+                      }
+                    }}
+                  />
+                );
+              })}
+            </div>
+          ))}
         </div>
       </section>
 

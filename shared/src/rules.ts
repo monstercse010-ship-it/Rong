@@ -4,6 +4,7 @@ import type {
   Card,
   GameMode,
   PlayedCard,
+  PlayerBidState,
   StandardCard,
   Suit,
   TeamId,
@@ -11,6 +12,9 @@ import type {
 
 export const VALID_BIDS = [5, 6, 7, 8, 9] as const;
 
+export const HOLD_MS = 8_000;
+/** [ASSUMED] Maximum total duration of the simultaneous bidding phase before non-submitters pass. */
+export const BID_PHASE_MAX_MS = 30_000;
 export const BID_TURN_MS = 10_000;
 export const TRUMP_SELECTION_MS = 15_000;
 export const PLAY_TURN_MS = 10_000;
@@ -33,6 +37,78 @@ export function getValidBids(highestBid: number | null): number[] {
 }
 
 /**
+ * Valid bid choices for a seat under the raise-relative-to-own-bid rule:
+ * - Passed players cannot bid.
+ * - First-time bidders (ownBid === 0) can bid >= highestBid (or 5..9 if none).
+ * - Existing bidders (ownBid > 0) can bid > ownBid.
+ */
+export function getValidBidsForSeat(
+  highestBid: number | null,
+  ownBid: number,
+  hasPassed: boolean,
+): number[] {
+  if (hasPassed) {
+    return [];
+  }
+  if (ownBid > 0) {
+    return VALID_BIDS.filter((bid) => bid > ownBid);
+  }
+  if (highestBid === null) {
+    return [...VALID_BIDS];
+  }
+  return VALID_BIDS.filter((bid) => bid >= highestBid);
+}
+
+/**
+ * Builds per-seat bidding state (hasPassed, ownBid, submissionOrder) from bidHistory
+ * or clones an explicit PlayerBidState array.
+ */
+export function derivePlayerBids(
+  mode: GameMode,
+  bidHistory: readonly BidAction[],
+  existing?: readonly PlayerBidState[],
+): PlayerBidState[] {
+  if (existing && existing.length === mode) {
+    return existing.map((entry) => ({ ...entry }));
+  }
+  const result: PlayerBidState[] = Array.from({ length: mode }, (_, seatIndex) => ({
+    seatIndex,
+    hasPassed: false,
+    ownBid: 0,
+    submissionOrder: null,
+  }));
+  for (let i = 0; i < bidHistory.length; i += 1) {
+    const entry = bidHistory[i];
+    const target = result[entry.seatIndex];
+    if (!target) {
+      continue;
+    }
+    if (entry.bid === 'skip') {
+      target.hasPassed = true;
+    } else {
+      target.ownBid = entry.bid;
+      target.submissionOrder = entry.submissionOrder ?? i;
+    }
+  }
+  return result;
+}
+
+/**
+ * Returns true if any non-leading seat has not passed and still has room below 9 to bid/raise.
+ */
+export function canAnyoneStillBid(
+  playerBids: readonly PlayerBidState[],
+  highestBidderSeatIndex: number | null = null,
+): boolean {
+  return playerBids.some(
+    (entry) =>
+      entry.seatIndex !== highestBidderSeatIndex &&
+      !entry.hasPassed &&
+      entry.ownBid < 9,
+  );
+}
+
+/**
  * Returns the latest bidding action submitted by a given seat in the current round.
  */
 export function getSeatBidStatus(
@@ -48,25 +124,35 @@ export function getSeatBidStatus(
 }
 
 /**
- * Returns true if every seat (0 .. mode - 1) has submitted at least one bid or pass.
+ * Returns how many unique seats (0 .. mode - 1) have submitted a bid or pass.
  */
-export function haveAllSeatsBid(
+export function countSeatsSubmitted(
   bidHistory: readonly BidAction[],
   mode: GameMode,
-): boolean {
+): number {
   const seen = new Set<number>();
   for (const action of bidHistory) {
     if (action.seatIndex >= 0 && action.seatIndex < mode) {
       seen.add(action.seatIndex);
     }
   }
-  return seen.size >= mode;
+  return seen.size;
+}
+
+/**
+ * Returns true if every seat (0 .. mode - 1) has submitted at least one bid or pass.
+ */
+export function haveAllSeatsBid(
+  bidHistory: readonly BidAction[],
+  mode: GameMode,
+): boolean {
+  return countSeatsSubmitted(bidHistory, mode) >= mode;
 }
 
 /**
  * Resolves the winning bid across all current seat submissions.
- * [ASSUMED] When two or more players submit the same highest value, the tie is broken
- * by the earlier submission time (`submittedAtMs`, with `submissionOrder` for sub-ms ties).
+ * When two or more players submit the same highest value, the lower submission
+ * sequence number (`submissionOrder`) wins. Does not rely on wall-clock time.
  */
 export function resolveHighestBid(bidHistory: readonly BidAction[]): {
   highestBid: number | null;
@@ -74,21 +160,19 @@ export function resolveHighestBid(bidHistory: readonly BidAction[]): {
 } {
   const latestBySeat = new Map<
     number,
-    { bid: number | 'skip'; submittedAtMs?: number; order: number }
+    { bid: number | 'skip'; order: number }
   >();
 
   for (let i = 0; i < bidHistory.length; i += 1) {
     const entry = bidHistory[i];
     latestBySeat.set(entry.seatIndex, {
       bid: entry.bid,
-      submittedAtMs: entry.submittedAtMs,
       order: entry.submissionOrder ?? i,
     });
   }
 
   let bestSeat: number | null = null;
   let bestBid: number | null = null;
-  let bestTime: number | undefined;
   let bestOrder = Number.MAX_SAFE_INTEGER;
 
   for (const [seatIndex, info] of latestBySeat.entries()) {
@@ -98,23 +182,12 @@ export function resolveHighestBid(bidHistory: readonly BidAction[]): {
     if (bestBid === null || info.bid > bestBid) {
       bestSeat = seatIndex;
       bestBid = info.bid;
-      bestTime = info.submittedAtMs;
       bestOrder = info.order;
       continue;
     }
-    if (info.bid === bestBid) {
-      // [ASSUMED] Equal highest bid: earlier submission time wins.
-      const candidateEarlier =
-        info.submittedAtMs !== undefined &&
-        bestTime !== undefined &&
-        info.submittedAtMs !== bestTime
-          ? info.submittedAtMs < bestTime
-          : info.order < bestOrder;
-      if (candidateEarlier) {
-        bestSeat = seatIndex;
-        bestTime = info.submittedAtMs;
-        bestOrder = info.order;
-      }
+    if (info.bid === bestBid && info.order < bestOrder) {
+      bestSeat = seatIndex;
+      bestOrder = info.order;
     }
   }
 

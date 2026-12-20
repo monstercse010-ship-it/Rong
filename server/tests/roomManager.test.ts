@@ -159,7 +159,7 @@ describe('Server RoomManager unit tests', () => {
     }
   });
 
-  it('triggers server timeout functions (10s simultaneous bid pass, 15s trump most-held suit, 10s high-bot play)', () => {
+  it('triggers server timeout functions (8s bid hold expiry, 15s trump most-held suit, 10s high-bot play)', () => {
     const mgr = new RoomManager();
     const p0 = createMockWs();
     const p1 = createMockWs();
@@ -173,11 +173,13 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
 
-    // P0 bids 5; P1..P3 do not submit within 10s -> simultaneous bid timeout treats non-submitters as Pass
+    // P0 bids 5 -> starts 8s holdUntil; no override arrives -> server closes bidding on holdUntil expiry without client message
     mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 5 });
-    vi.advanceTimersByTime(10_050);
+    expect(p0.lastState()!.holdUntil).toBeTruthy();
+    vi.advanceTimersByTime(8_050);
 
     expect(p0.lastState()!.phase).toBe('trump_selection');
+    expect(p0.lastState()!.highestBidderSeatIndex).toBe(0);
     const expectedSuit = chooseBotTrump(p0.lastState()!.myHand, 'medium', 4);
 
     // P0 times out on 15s trump selection -> chooses most-held suit
@@ -191,7 +193,7 @@ describe('Server RoomManager unit tests', () => {
     expect(p0.lastState()!.currentTurnSeatIndex).toBe(1);
   });
 
-  it('rejects a bid after bidding closes and breaks equal-bid ties by server submission order', () => {
+  it('closes bidding on holdUntil expiry, restarts hold on override, and orders equal first bids by arrival order', () => {
     const mgr = new RoomManager();
     const p0 = createMockWs();
     const p1 = createMockWs();
@@ -205,30 +207,82 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
 
-    // P2 submits 7 slightly before P1 also submits 7 (same highest value)
-    vi.advanceTimersByTime(100);
-    mgr.handleMessage(p2.ws, { type: 'place_bid', bid: 7 });
-    vi.advanceTimersByTime(50);
-    mgr.handleMessage(p1.ws, { type: 'place_bid', bid: 7 });
+    // P2 bids 6 -> P1 immediately submits equal first bid 6 -> arrival order gives P2 (seq 0) the lead, holdUntil unchanged
+    mgr.handleMessage(p2.ws, { type: 'place_bid', bid: 6 });
+    const firstHold = p0.lastState()!.holdUntil!;
+    vi.advanceTimersByTime(1_000);
+    mgr.handleMessage(p1.ws, { type: 'place_bid', bid: 6 });
 
-    // Both submitted bids are broadcast immediately, and P2 leads the tie
-    const midState = p0.lastState()!;
-    expect(midState.phase).toBe('bidding');
-    expect(midState.highestBid).toBe(7);
-    expect(midState.highestBidderSeatIndex).toBe(2);
-    expect(midState.bidHistory.map((b) => b.submissionOrder)).toEqual([0, 1]);
-
-    // P0 and P3 pass -> bidding closes, P2 wins trump selection
-    mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 'skip' });
-    mgr.handleMessage(p3.ws, { type: 'place_bid', bid: 'skip' });
-    expect(p0.lastState()!.phase).toBe('trump_selection');
+    expect(p0.lastState()!.holdUntil).toBe(firstHold);
     expect(p0.lastState()!.highestBidderSeatIndex).toBe(2);
+    expect(p0.lastState()!.bidHistory.map((b) => [b.seatIndex, b.submissionOrder])).toEqual([
+      [2, 0],
+      [1, 1],
+    ]);
 
-    // Late bid after bidding closed is rejected without altering state
-    mgr.handleMessage(p1.ws, { type: 'place_bid', bid: 8 });
-    expect(p1.errors().at(-1)).toMatch(/closed/i);
+    // P1 cannot raise to 6 (must be strictly higher than ownBid 6) and P3 cannot bid below 6
+    mgr.handleMessage(p1.ws, { type: 'place_bid', bid: 6 });
+    expect(p1.errors().at(-1)).toMatch(/higher/i);
+    mgr.handleMessage(p3.ws, { type: 'place_bid', bid: 5 });
+    expect(p3.errors().at(-1)).toMatch(/lower than/i);
+
+    // P1 overrides to 7 at t=3_500ms -> hold restarts for another 8_000ms
+    vi.advanceTimersByTime(2_500);
+    mgr.handleMessage(p1.ws, { type: 'place_bid', bid: 7 });
+    const restartedHold = p0.lastState()!.holdUntil!;
+    expect(restartedHold).toBeGreaterThan(firstHold + 2_000);
+    expect(p0.lastState()!.highestBidderSeatIndex).toBe(1);
+
+    // Advancing 5_000ms (still inside 8s restarted hold) keeps bidding open
+    vi.advanceTimersByTime(5_000);
+    expect(p0.lastState()!.phase).toBe('bidding');
+
+    // Advancing remaining ~3_050ms expires holdUntil -> server automatically locks Bid 7 without any client message
+    vi.advanceTimersByTime(3_100);
     expect(p0.lastState()!.phase).toBe('trump_selection');
     expect(p0.lastState()!.highestBid).toBe(7);
+    expect(p0.lastState()!.highestBidderSeatIndex).toBe(1);
+    expect(p0.lastState()!.holdUntil).toBeNull();
+  });
+
+  it('allows an overtaken player to raise above their own bid (5 -> 6 tie -> 7 lead)', () => {
+    const mgr = new RoomManager();
+    const p0 = createMockWs();
+    const p1 = createMockWs();
+    const p2 = createMockWs();
+    const p3 = createMockWs();
+
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    const code = p0.lastState()!.roomCode;
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
+    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
+    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(p0.ws, { type: 'start_match' });
+
+    // P0 bids 5 -> P1 overrides with 6 -> P2 & P3 pass
+    mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 5 });
+    vi.advanceTimersByTime(1_000);
+    mgr.handleMessage(p1.ws, { type: 'place_bid', bid: 6 });
+    const holdAfterP1 = p0.lastState()!.holdUntil!;
+    mgr.handleMessage(p2.ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(p3.ws, { type: 'place_bid', bid: 'skip' });
+    expect(p0.lastState()!.phase).toBe('bidding');
+
+    // P0 can raise from 5 to 6 (tie, hold unchanged) and then 7 (new highest, 8s hold restarts)
+    vi.advanceTimersByTime(1_000);
+    mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 6 });
+    expect(p0.lastState()!.holdUntil).toBe(holdAfterP1);
+    expect(p0.lastState()!.highestBidderSeatIndex).toBe(1);
+
+    vi.advanceTimersByTime(1_000);
+    mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 7 });
+    expect(p0.lastState()!.highestBid).toBe(7);
+    expect(p0.lastState()!.highestBidderSeatIndex).toBe(0);
+    expect(p0.lastState()!.holdUntil).toBeGreaterThan(holdAfterP1 + 1_500);
+
+    vi.advanceTimersByTime(8_050);
+    expect(p0.lastState()!.phase).toBe('trump_selection');
+    expect(p0.lastState()!.highestBidderSeatIndex).toBe(0);
   });
 
   it('restores current state on reconnect with roomCode and reconnectToken', () => {
@@ -265,9 +319,9 @@ describe('Server RoomManager unit tests', () => {
     expect(restored.seats[1].status).toBe('joined');
   });
 
-  it('defaults BOT_MOVE_DELAY_MS to 3500 ms, BOT_BID_DELAY_MS to 1000 ms, and TRICK_PAUSE_MS to 2500 ms', () => {
+  it('defaults BOT_MOVE_DELAY_MS to 3500 ms, BOT_BID_DELAY_MS to 1500 ms, and TRICK_PAUSE_MS to 2500 ms', () => {
     expect(BOT_MOVE_DELAY_MS).toBe(3500);
-    expect(BOT_BID_DELAY_MS).toBe(1000);
+    expect(BOT_BID_DELAY_MS).toBe(1500);
     expect(TRICK_PAUSE_MS).toBe(2500);
   });
 
