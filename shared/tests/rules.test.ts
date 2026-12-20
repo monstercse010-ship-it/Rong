@@ -7,6 +7,7 @@ import {
   applyPureCardPlay,
   applyPureHoldExpiry,
   applyPurePlayTimeout,
+  applyPureSkipRound,
   applyPureTrumpTimeout,
   canAnyoneStillBid,
   chooseBotBid,
@@ -20,8 +21,11 @@ import {
   derivePlayerBids,
   determineTrickWinner,
   getLegalMoves,
+  getTeamForSeat,
+  getTeamName,
   getValidBids,
   resolveHighestBid,
+  roundOutcomeDecided,
   startPureRound,
   type Card,
   type PlayedCard,
@@ -702,5 +706,111 @@ describe('Pure round transitions: 8s hold bidding, raise relative to own bid, 30
     expect(state.teamScores).toEqual([-7, 0]);
     expect(state.roundHistory[0].bidMet).toBe(false);
     expect(state.roundHistory[0].scoreDeltas).toEqual([-7, 0]);
+  });
+});
+
+describe('Warbringers vs Howlers names, roundOutcomeDecided, and applyPureSkipRound', () => {
+  it('maps seats 1,3,5 to Warbringers (0) and seats 2,4,6 to Howlers (1)', () => {
+    expect(getTeamForSeat(0)).toBe(0);
+    expect(getTeamForSeat(2)).toBe(0);
+    expect(getTeamForSeat(4)).toBe(0);
+    expect(getTeamName(0)).toBe('Warbringers');
+
+    expect(getTeamForSeat(1)).toBe(1);
+    expect(getTeamForSeat(3)).toBe(1);
+    expect(getTeamForSeat(5)).toBe(1);
+    expect(getTeamName(1)).toBe('Howlers');
+  });
+
+  it('evaluates roundOutcomeDecided for 6-player (9 tricks) and 4-player (13 tricks) across both teams', () => {
+    // 6-player, Bid 6, biddingTeam = 0 (Warbringers): 6 of 9 won -> decided: true, met: true
+    expect(
+      roundOutcomeDecided({ mode: 6, highestBid: 6, teamTricks: [6, 2] }, 0),
+    ).toEqual({ decided: true, met: true });
+
+    // 6-player, Bid 6, biddingTeam = 0: opponent wins 4 of 9 (4 > 9 - 6) -> decided: true, met: false
+    expect(
+      roundOutcomeDecided({ mode: 6, highestBid: 6, teamTricks: [4, 4] }, 0),
+    ).toEqual({ decided: true, met: false });
+
+    // 6-player, Bid 6, biddingTeam = 0: team 5, opponent 3 of 9 -> decided: false
+    expect(
+      roundOutcomeDecided({ mode: 6, highestBid: 6, teamTricks: [5, 3] }, 0),
+    ).toEqual({ decided: false, met: false });
+
+    // 4-player (13 tricks), biddingTeam = 1 (Howlers), Bid 8:
+    // met: Howlers reach 8 -> decided: true, met: true
+    expect(
+      roundOutcomeDecided({ mode: 4, highestBid: 8, teamTricks: [4, 8] }, 1),
+    ).toEqual({ decided: true, met: true });
+    // unreachable: Warbringers reach 6 (> 13 - 8 = 5) -> decided: true, met: false
+    expect(
+      roundOutcomeDecided({ mode: 4, highestBid: 8, teamTricks: [6, 5] }, 1),
+    ).toEqual({ decided: true, met: false });
+    // still open: Warbringers 5, Howlers 7 -> decided: false
+    expect(
+      roundOutcomeDecided({ mode: 4, highestBid: 8, teamTricks: [5, 7] }, 1),
+    ).toEqual({ decided: false, met: false });
+  });
+
+  function makePlayingState(overrides: Partial<PureMatchState>): PureMatchState {
+    return {
+      mode: 6,
+      phase: 'playing',
+      roundNumber: 1,
+      dealerSeatIndex: 5,
+      hands: [[std('spade', 'A')], [std('heart', 'A')], [std('club', 'A')], [std('diamond', 'A')], [std('spade', 'K')], [std('heart', 'K')]],
+      currentTurnSeatIndex: 0,
+      highestBid: 6,
+      highestBidderSeatIndex: 0,
+      bidHistory: [{ seatIndex: 0, bid: 6 }],
+      trumpSuit: 'spade',
+      trickNumber: 8,
+      currentTrick: [],
+      playedCards: [],
+      lastTrick: null,
+      lastTrickVoided: false,
+      teamTricks: [6, 2],
+      teamScores: [5, 3],
+      roundHistory: [],
+      matchWinnerTeam: null,
+      redealCount: 0,
+      ...overrides,
+    };
+  }
+
+  it('scores +bid to bidding team and 0 to opponent with "Skipped (bid met)" when met = true', () => {
+    const state = makePlayingState({ mode: 6, highestBid: 6, highestBidderSeatIndex: 0, teamTricks: [6, 2], teamScores: [5, 3] });
+    const next = applyPureSkipRound(state);
+    expect(next.phase).toBe('round_result');
+    expect(next.teamScores).toEqual([11, 3]);
+    expect(next.roundHistory[0].bidMet).toBe(true);
+    expect(next.roundHistory[0].scoreDeltas).toEqual([6, 0]);
+    expect(next.roundHistory[0].skipReason).toBe('Skipped (bid met)');
+  });
+
+  it('scores -bid to bidding team and 0 to opponent with "Skipped (bid cannot be met)" when met = false', () => {
+    // 4-player mode: Howlers (seat 1) bid 7; Warbringers win 7 of 13 (> 6) -> cannot be met
+    const state = makePlayingState({
+      mode: 4,
+      highestBid: 7,
+      highestBidderSeatIndex: 1,
+      teamTricks: [7, 5],
+      teamScores: [4, 10],
+    });
+    const next = applyPureSkipRound(state);
+    expect(next.phase).toBe('round_result');
+    expect(next.teamScores).toEqual([4, 3]);
+    expect(next.roundHistory[0].bidMet).toBe(false);
+    expect(next.roundHistory[0].scoreDeltas).toEqual([0, -7]);
+    expect(next.roundHistory[0].skipReason).toBe('Skipped (bid cannot be met)');
+  });
+
+  it('rejects applyPureSkipRound when roundOutcomeDecided is false', () => {
+    const open6p = makePlayingState({ mode: 6, highestBid: 6, highestBidderSeatIndex: 0, teamTricks: [5, 3] });
+    expect(() => applyPureSkipRound(open6p)).toThrow(/not decided/i);
+
+    const open4p = makePlayingState({ mode: 4, highestBid: 7, highestBidderSeatIndex: 1, teamTricks: [6, 6] });
+    expect(() => applyPureSkipRound(open4p)).toThrow(/not decided/i);
   });
 });

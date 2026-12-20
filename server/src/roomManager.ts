@@ -10,6 +10,7 @@ import {
   applyPureCardPlay,
   applyPureHoldExpiry,
   applyPurePlayTimeout,
+  applyPureSkipRound,
   applyPureTrumpChoice,
   applyPureTrumpTimeout,
   chooseBotBid,
@@ -19,6 +20,7 @@ import {
   getLegalMoves,
   getSeatBidStatus,
   getTeamForSeat,
+  getTeamName,
   getTotalTricksPerRound,
   startPureRound,
   type BotDifficulty,
@@ -189,6 +191,9 @@ export class RoomManager {
       case 'play_card':
         this.handlePlayCard(ws, msg.cardId);
         break;
+      case 'skipRound':
+        this.handleSkipRound(ws);
+        break;
       case 'next_round':
         this.handleNextRound(ws);
         break;
@@ -327,7 +332,7 @@ export class RoomManager {
       reconnectToken: token,
     });
 
-    const teamLabel = getTeamForSeat(targetSeat.seatIndex) === 0 ? 'Team A' : 'Team B';
+    const teamLabel = getTeamName(getTeamForSeat(targetSeat.seatIndex));
     room.statusMessage = `${playerName} joined Seat ${targetSeat.seatIndex + 1} (${teamLabel}).`;
     this.send(ws, {
       type: 'room_joined',
@@ -790,6 +795,34 @@ export class RoomManager {
     }
   }
 
+  private handleSkipRound(ws: WebSocket): void {
+    const ctx = this.requireSession(ws);
+    if (!ctx) return;
+    const { room, session } = ctx;
+
+    if (!room.seats[session.seatIndex].isHost) {
+      this.sendError(ws, 'Only the host can skip the round.');
+      return;
+    }
+    if (
+      !room.match ||
+      (room.phase !== 'playing' && room.phase !== 'trick_resolution')
+    ) {
+      this.sendError(ws, 'Cannot skip round outside active play.');
+      return;
+    }
+
+    try {
+      const next = applyPureSkipRound(room.match);
+      this.finalizeRoundOrMatch(room, next);
+    } catch (err) {
+      this.sendError(
+        ws,
+        err instanceof Error ? err.message : 'Round outcome is not decided yet.',
+      );
+    }
+  }
+
   private afterCardPlayState(
     room: RoomInternal,
     next: PureMatchState,
@@ -830,7 +863,8 @@ export class RoomManager {
       room.statusMessage = 'Both Jokers clashed on the final trick! Trick is void.';
     } else {
       const winnerSeat = room.seats[res.winnerSeatIndex!];
-      const teamLabel = res.winnerTeam === 0 ? 'Team A' : 'Team B';
+      const teamLabel =
+        res.winnerTeam !== null ? getTeamName(res.winnerTeam) : 'Unknown';
       room.statusMessage = `${winnerSeat.name} (${teamLabel}) won trick ${res.trickNumber}!`;
     }
 
@@ -852,13 +886,14 @@ export class RoomManager {
 
   private finalizeRoundOrMatch(room: RoomInternal, next: PureMatchState): void {
     this.clearTimers(room);
+    room.match = next;
     const summary = next.roundHistory[next.roundHistory.length - 1] ?? null;
     room.lastRoundSummary = summary;
     room.phase = next.phase;
     room.turnDeadline = null;
 
     if (next.phase === 'match_over') {
-      const winLabel = next.matchWinnerTeam === 0 ? 'Team A' : 'Team B';
+      const winLabel = getTeamName(next.matchWinnerTeam!);
       room.statusMessage = `Match over! ${winLabel} wins (${next.teamScores[0]} to ${next.teamScores[1]}).`;
       const players: MatchPlayerEntry[] = room.seats.map((seat) => ({
         seatIndex: seat.seatIndex,
@@ -880,10 +915,15 @@ export class RoomManager {
         console.error('Failed to persist match result:', err);
       });
     } else if (summary) {
-      const teamLabel = summary.biddingTeam === 0 ? 'Team A' : 'Team B';
-      room.statusMessage = summary.bidMet
-        ? `${teamLabel} made their bid of ${summary.bidAmount} (+${summary.bidAmount}).`
-        : `${teamLabel} missed their bid of ${summary.bidAmount} (-${summary.bidAmount}).`;
+      const teamLabel =
+        summary.biddingTeam !== null ? getTeamName(summary.biddingTeam) : 'Team';
+      if (summary.skipReason) {
+        room.statusMessage = `${teamLabel} round ended: ${summary.skipReason} (${summary.scoreDeltas[summary.biddingTeam ?? 0] > 0 ? `+${summary.bidAmount}` : `-${summary.bidAmount}`}).`;
+      } else {
+        room.statusMessage = summary.bidMet
+          ? `${teamLabel} made their bid of ${summary.bidAmount} (+${summary.bidAmount}).`
+          : `${teamLabel} missed their bid of ${summary.bidAmount} (-${summary.bidAmount}).`;
+      }
     }
 
     this.broadcastState(room);

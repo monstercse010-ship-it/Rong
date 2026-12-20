@@ -275,6 +275,10 @@ export function useGameSocket() {
     [send],
   );
 
+  const skipRound = useCallback(() => {
+    send({ type: 'skipRound' });
+  }, [send]);
+
   const nextRound = useCallback(() => {
     send({ type: 'next_round' });
   }, [send]);
@@ -305,6 +309,7 @@ export function useGameSocket() {
     placeBid,
     selectTrump,
     playCard,
+    skipRound,
     nextRound,
     playAgain,
     leaveRoom,

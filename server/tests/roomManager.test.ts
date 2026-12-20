@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import type { WebSocket } from 'ws';
-import { chooseBotTrump, getLegalMoves, type ServerMessage } from '@rong/shared';
+import { RANK_VALUES, chooseBotTrump, getLegalMoves, roundOutcomeDecided, type Card, type ServerMessage } from '@rong/shared';
 import {
   BOT_BID_DELAY_MS,
   BOT_MOVE_DELAY_MS,
@@ -434,5 +434,143 @@ describe('Server RoomManager unit tests', () => {
       avatar: sampleGalleryDataUrl,
     });
     expect(host.lastState()!.seats[1].avatar).toBe(sampleGalleryDataUrl);
+  });
+
+  function setupPlaying4PlayerGame(bidAmount: number, favorWarbringersTrump = true) {
+    const mgr = new RoomManager({ trickPauseMs: 50, bidHoldMs: 50 });
+    const players = [createMockWs(), createMockWs(), createMockWs(), createMockWs()];
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    const code = players[0].lastState()!.roomCode;
+    mgr.handleMessage(players[1].ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
+    mgr.handleMessage(players[2].ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
+    mgr.handleMessage(players[3].ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(players[0].ws, { type: 'start_match' });
+
+    mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: bidAmount });
+    mgr.handleMessage(players[1].ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(players[2].ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(players[3].ws, { type: 'place_bid', bid: 'skip' });
+
+    const teamHands = favorWarbringersTrump
+      ? [...players[0].lastState()!.myHand, ...players[2].lastState()!.myHand]
+      : [...players[1].lastState()!.myHand, ...players[3].lastState()!.myHand];
+    const suit = chooseBotTrump(teamHands, 'medium', 4);
+    mgr.handleMessage(players[0].ws, { type: 'select_trump', suit });
+    return { mgr, players };
+  }
+
+  function pickGuidedCard(
+    hand: Card[],
+    legalIds: string[],
+    trumpSuit: string,
+    tryToWin: boolean,
+  ): string {
+    const legalCards = hand.filter((c) => legalIds.includes(c.id));
+    const score = (c: Card): number => {
+      if (c.kind === 'joker') return 1000;
+      const rank = RANK_VALUES[c.rank];
+      return (c.suit === trumpSuit ? 100 : 0) + rank;
+    };
+    const sorted = [...legalCards].sort((a, b) =>
+      tryToWin ? score(b) - score(a) : score(a) - score(b),
+    );
+    return sorted[0].id;
+  }
+
+  it('rejects skipRound while outcome is open and from non-hosts, and awards +bid when host skips a met round', () => {
+    const { mgr, players } = setupPlaying4PlayerGame(5);
+    const host = players[0];
+    const guest = players[1];
+
+    // Before outcome is decided: host cannot skip
+    mgr.handleMessage(host.ws, { type: 'skipRound' });
+    expect(host.errors().at(-1)).toMatch(/not decided/i);
+    expect(host.lastState()!.phase).toBe('playing');
+
+    // Play tricks favoring Team 0 (Warbringers) until Warbringers win 5 tricks
+    for (let step = 0; step < 100; step += 1) {
+      const state = host.lastState()!;
+      if (roundOutcomeDecided(state, 0).decided) {
+        break;
+      }
+      if (state.phase === 'trick_resolution' || state.currentTurnSeatIndex === null) {
+        vi.advanceTimersByTime(60);
+        continue;
+      }
+      const turnSeat = state.currentTurnSeatIndex;
+      const actor = players[turnSeat];
+      const actorState = actor.lastState()!;
+      const cardId = pickGuidedCard(
+        actorState.myHand,
+        actorState.legalCardIds,
+        actorState.trumpSuit!,
+        turnSeat % 2 === 0,
+      );
+      mgr.handleMessage(actor.ws, { type: 'play_card', cardId });
+    }
+
+    if (host.lastState()!.phase === 'trick_resolution') {
+      vi.advanceTimersByTime(60);
+    }
+
+    const decidedState = host.lastState()!;
+    const decision = roundOutcomeDecided(decidedState, 0);
+    expect(decision.decided).toBe(true);
+    expect(decision.met).toBe(true);
+
+    // Non-host skipRound is rejected without mutating state
+    mgr.handleMessage(guest.ws, { type: 'skipRound' });
+    expect(guest.errors().at(-1)).toMatch(/only the host/i);
+    expect(host.lastState()!.phase).toBe('playing');
+
+    // Host skipRound finishes round immediately with +5 for Warbringers and "Skipped (bid met)"
+    mgr.handleMessage(host.ws, { type: 'skipRound' });
+    const afterSkip = host.lastState()!;
+    expect(afterSkip.phase).toBe('round_result');
+    expect(afterSkip.teamScores).toEqual([5, 0]);
+    expect(afterSkip.lastRoundSummary?.skipReason).toBe('Skipped (bid met)');
+    expect(afterSkip.lastRoundSummary?.scoreDeltas).toEqual([5, 0]);
+  });
+
+  it('awards -bid to bidding team when host skips an unreachable round', () => {
+    // Bid 9 in 4-player mode -> if Howlers (opponents) win 5 tricks (5 > 13 - 9 = 4), bid cannot be met
+    const { mgr, players } = setupPlaying4PlayerGame(9, false);
+    const host = players[0];
+
+    for (let step = 0; step < 100; step += 1) {
+      const state = host.lastState()!;
+      if (roundOutcomeDecided(state, 0).decided) {
+        break;
+      }
+      if (state.phase === 'trick_resolution' || state.currentTurnSeatIndex === null) {
+        vi.advanceTimersByTime(60);
+        continue;
+      }
+      const turnSeat = state.currentTurnSeatIndex;
+      const actor = players[turnSeat];
+      const actorState = actor.lastState()!;
+      // Favor Howlers (odd seats) so bidding team's 9-bid becomes unreachable
+      const cardId = pickGuidedCard(
+        actorState.myHand,
+        actorState.legalCardIds,
+        actorState.trumpSuit!,
+        turnSeat % 2 === 1,
+      );
+      mgr.handleMessage(actor.ws, { type: 'play_card', cardId });
+    }
+
+    if (host.lastState()!.phase === 'trick_resolution') {
+      vi.advanceTimersByTime(60);
+    }
+
+    const decision = roundOutcomeDecided(host.lastState()!, 0);
+    expect(decision).toEqual({ decided: true, met: false });
+
+    mgr.handleMessage(host.ws, { type: 'skipRound' });
+    const afterSkip = host.lastState()!;
+    expect(afterSkip.phase).toBe('round_result');
+    expect(afterSkip.teamScores).toEqual([-9, 0]);
+    expect(afterSkip.lastRoundSummary?.skipReason).toBe('Skipped (bid cannot be met)');
+    expect(afterSkip.lastRoundSummary?.scoreDeltas).toEqual([-9, 0]);
   });
 });

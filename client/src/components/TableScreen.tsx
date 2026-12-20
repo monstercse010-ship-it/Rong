@@ -6,7 +6,9 @@ import {
   determineTrickWinner,
   getLegalMoves,
   getSeatBidStatus,
+  getTeamForSeat,
   getValidBidsForSeat,
+  roundOutcomeDecided,
   type GameMode,
   type RoomView,
   type Suit,
@@ -29,9 +31,10 @@ import {
   type DealAnimationConfig,
 } from '../utils/dealing';
 import { Card, CardBack, SUIT_META } from './Card';
-import { AvatarPickerDialog } from './Modals';
+import { AvatarPickerDialog, SkipRoundDialog } from './Modals';
 import { SoundBar } from './SoundBar';
 import { AvatarGraphic } from '../utils/avatars';
+import { TEAM_COLORS, getTeamColor, getTeamName } from '../theme/teams';
 
 export type TableSlot =
   | 'bottom-center'
@@ -332,6 +335,7 @@ interface TableScreenProps {
   onPlaceBid: (bid: number | 'skip') => void;
   onSelectTrump: (suit: Suit) => void;
   onPlayCard: (cardId: string) => void;
+  onSkipRound?: () => void;
   onOpenLeaderboard: () => void;
   onOpenRules: () => void;
   onLeaveRoom: () => void;
@@ -348,6 +352,7 @@ export function TableScreen({
   onPlaceBid,
   onSelectTrump,
   onPlayCard,
+  onSkipRound,
   onOpenLeaderboard,
   onOpenRules,
   onLeaveRoom,
@@ -373,8 +378,6 @@ export function TableScreen({
 
   const mySeatIndex = room.mySeatIndex ?? 0;
   const mySeat = room.seats[mySeatIndex];
-  const myTeam = mySeat?.team ?? 0;
-  const oppTeam = myTeam === 0 ? 1 : 0;
   const isMyTurn = room.currentTurnSeatIndex === mySeatIndex;
 
   const arenaRef = useRef<HTMLDivElement | null>(null);
@@ -537,6 +540,7 @@ export function TableScreen({
     validBids[0] ?? null,
   );
   const [menuOpen, setMenuOpen] = useState(false);
+  const [skipDialogOpen, setSkipDialogOpen] = useState(false);
   const [avatarSeatToEdit, setAvatarSeatToEdit] = useState<number | null>(null);
   const [localSeatAvatars, setLocalSeatAvatars] = useState<Record<number, string>>({});
   const [internalVolume, setInternalVolume] = useState(DEFAULT_MUSIC_VOLUME);
@@ -705,6 +709,29 @@ export function TableScreen({
     room.highestBid !== null &&
     (room.holdUntil != null || room.turnDeadline?.durationMs === HOLD_MS);
 
+  const biddingTeam =
+    room.highestBidderSeatIndex !== null
+      ? getTeamForSeat(room.highestBidderSeatIndex)
+      : null;
+  const hasRemainingTricks = room.seats.some((seat) => seat.cardCount > 0);
+  const isSkippablePhase =
+    room.phase === 'playing' ||
+    (room.phase === 'trick_resolution' && hasRemainingTricks);
+  const outcomeDecision =
+    !isDealing &&
+    isSkippablePhase &&
+    biddingTeam !== null &&
+    room.highestBid !== null
+      ? roundOutcomeDecided(room, biddingTeam)
+      : { decided: false, met: false };
+  const canHostSkipRound =
+    Boolean(mySeat?.isHost) &&
+    outcomeDecision.decided &&
+    Boolean(onSkipRound);
+  const skipNoteText = outcomeDecision.met
+    ? 'Bid met. Finish the round now?'
+    : 'Bid cannot be met. End the round now?';
+
   const statusLineText = isDealing
     ? `Dealing cards... (${Math.min(effectiveSettled, totalDeckCards)}/${totalDeckCards})`
     : formatStatusLine(room, mySeatIndex, secondsLeft);
@@ -789,16 +816,32 @@ export function TableScreen({
           data-testid="score-capsule"
           aria-label="Match score"
         >
-          <span className={`score-side team-${myTeam}`} data-testid="score-you">
-            <span className="team-dot" aria-hidden="true" />
-            You <strong>{room.teamScores[myTeam]}</strong>
+          <span
+            className="score-side team-0"
+            data-testid="score-warbringers"
+            style={{ color: TEAM_COLORS[0] }}
+          >
+            <span
+              className="team-dot"
+              style={{ backgroundColor: TEAM_COLORS[0] }}
+              aria-hidden="true"
+            />
+            {getTeamName(0)} <strong>{room.teamScores[0]}</strong>
           </span>{' '}
           <span className="score-target" data-testid="score-target">
             to 21
           </span>{' '}
-          <span className={`score-side team-${oppTeam}`} data-testid="score-them">
-            Them <strong>{room.teamScores[oppTeam]}</strong>
-            <span className="team-dot" aria-hidden="true" />
+          <span
+            className="score-side team-1"
+            data-testid="score-howlers"
+            style={{ color: TEAM_COLORS[1] }}
+          >
+            {getTeamName(1)} <strong>{room.teamScores[1]}</strong>
+            <span
+              className="team-dot"
+              style={{ backgroundColor: TEAM_COLORS[1] }}
+              aria-hidden="true"
+            />
           </span>
         </div>
 
@@ -969,7 +1012,7 @@ export function TableScreen({
                 key={seat.seatIndex}
                 data-testid={`table-seat-${seat.seatIndex + 1}`}
                 data-slot={slot}
-                data-team={seat.team === 0 ? 'Team A' : 'Team B'}
+                data-team={getTeamName(seat.team)}
                 className={`table-seat seat-slot-${slot} team-${seat.team} ${active ? 'active-turn' : ''} ${isLeadingBidder ? 'is-bidder' : ''}`}
               >
                 {shownBidAmount !== null && (
@@ -994,6 +1037,7 @@ export function TableScreen({
                   disabled={!canEditAvatar}
                   className={`table-seat-avatar team-${seat.team} ${active ? 'is-active' : ''} ${canEditAvatar ? 'is-editable-avatar' : ''}`}
                   data-testid={`table-avatar-btn-${seat.seatIndex + 1}`}
+                  style={{ borderColor: getTeamColor(seat.team) }}
                   aria-label={canEditAvatar ? `Change avatar for ${displayName}` : displayName}
                   title={canEditAvatar ? 'Tap to change avatar or photo' : displayName}
                   onClick={() => {
@@ -1058,6 +1102,8 @@ export function TableScreen({
               const isLastPlayed = idx === displayedTrick.length - 1;
               const winning = currentWinningSeat === play.seatIndex;
               const ownerLabel = isMe ? 'You' : (seat?.name ?? `Seat ${play.seatIndex + 1}`);
+              const playTeam = seat?.team ?? getTeamForSeat(play.seatIndex);
+              const playTeamColor = getTeamColor(playTeam);
 
               const isJoker = play.card.kind === 'joker';
 
@@ -1066,9 +1112,14 @@ export function TableScreen({
                   key={`${play.seatIndex}-${play.card.id}`}
                   data-testid={`played-card-seat-${play.seatIndex + 1}`}
                   data-slot={slot}
-                  className={`played-trick-card played-slot-${slot} ${isLastPlayed ? 'is-last-played' : ''} ${winning ? 'is-winning-card' : ''} ${isJoker ? 'is-joker-card' : ''}`}
+                  data-team={getTeamName(playTeam)}
+                  className={`played-trick-card played-slot-${slot} team-${playTeam} ${isLastPlayed ? 'is-last-played' : ''} ${winning ? 'is-winning-card' : ''} ${isJoker ? 'is-joker-card' : ''}`}
                 >
-                  <div className="played-card-frame">
+                  <div
+                    className="played-card-frame"
+                    data-testid={`played-card-frame-${play.seatIndex + 1}`}
+                    style={{ borderColor: playTeamColor }}
+                  >
                     <Card
                       face={play.card}
                       size={isMobile ? 56 : 60}
@@ -1139,7 +1190,7 @@ export function TableScreen({
             <span
               className="center-trick-count"
               data-testid="center-trick-count"
-              aria-label={`Tricks: Team A ${room.teamTricks[0]}, Team B ${room.teamTricks[1]}`}
+              aria-label={`Tricks: ${getTeamName(0)} ${room.teamTricks[0]}, ${getTeamName(1)} ${room.teamTricks[1]}`}
             >
               <span className="trick-num team-0">{room.teamTricks[0]}</span>
               <span className="trick-sep"> - </span>
@@ -1240,6 +1291,26 @@ export function TableScreen({
       </div>
 
       <section className="hand-dock" aria-label="Your hand">
+        {canHostSkipRound && (
+          <div
+            className="skip-round-banner"
+            data-testid="skip-round-banner"
+            role="region"
+            aria-label="Early round skip"
+          >
+            <span className="skip-round-note" data-testid="skip-round-note">
+              {skipNoteText}
+            </span>
+            <button
+              type="button"
+              className="btn btn-sm btn-primary"
+              onClick={() => setSkipDialogOpen(true)}
+            >
+              Skip round
+            </button>
+          </div>
+        )}
+
         {canBidNow && (
           <div
             className="table-action-bar"
@@ -1407,6 +1478,20 @@ export function TableScreen({
           setAvatarSeatToEdit(null);
         }}
       />
+
+      {biddingTeam !== null && (
+        <SkipRoundDialog
+          open={canHostSkipRound && skipDialogOpen}
+          met={outcomeDecision.met}
+          biddingTeamName={getTeamName(biddingTeam)}
+          bidAmount={room.highestBid}
+          onConfirm={() => {
+            onSkipRound?.();
+            setSkipDialogOpen(false);
+          }}
+          onClose={() => setSkipDialogOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -14,6 +14,7 @@ import {
   getTeamForSeat,
   getTotalTricksPerRound,
   resolveHighestBid,
+  roundOutcomeDecided,
 } from './rules.js';
 import type {
   BidAction,
@@ -565,4 +566,57 @@ export function applyPurePlayTimeout(
     rng,
   });
   return applyPureCardPlay(state, seatIndex, bestLegal.id);
+}
+
+export function applyPureSkipRound(state: PureMatchState): PureMatchState {
+  if (
+    state.phase !== 'playing' ||
+    state.highestBidderSeatIndex === null ||
+    state.highestBid === null
+  ) {
+    throw new Error('Cannot skip round outside active play.');
+  }
+  const biddingTeam = getTeamForSeat(state.highestBidderSeatIndex);
+  const outcome = roundOutcomeDecided(state, biddingTeam);
+  if (!outcome.decided) {
+    throw new Error('Round outcome is not decided yet.');
+  }
+
+  const bidAmount = state.highestBid;
+  const delta = outcome.met ? bidAmount : -bidAmount;
+  const scoreDeltas: [number, number] =
+    biddingTeam === 0 ? [delta, 0] : [0, delta];
+  const nextScores: [number, number] = [
+    state.teamScores[0] + scoreDeltas[0],
+    state.teamScores[1] + scoreDeltas[1],
+  ];
+  const skipReason = outcome.met
+    ? 'Skipped (bid met)'
+    : 'Skipped (bid cannot be met)';
+
+  const summary: RoundSummary = {
+    roundNumber: state.roundNumber,
+    voidReason: null,
+    skipReason,
+    bidderSeatIndex: state.highestBidderSeatIndex,
+    biddingTeam,
+    bidAmount,
+    trumpSuit: state.trumpSuit,
+    teamTricks: [...state.teamTricks] as [number, number],
+    bidMet: outcome.met,
+    scoreDeltas,
+    teamTotalsAfter: nextScores,
+    lastTrickVoided: state.lastTrickVoided,
+  };
+
+  const winner = checkMatchWinner(nextScores);
+  return {
+    ...state,
+    phase: winner !== null ? 'match_over' : 'round_result',
+    currentTrick: [],
+    teamScores: nextScores,
+    roundHistory: [...state.roundHistory, summary],
+    currentTurnSeatIndex: null,
+    matchWinnerTeam: winner,
+  };
 }

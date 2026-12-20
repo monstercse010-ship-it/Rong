@@ -8,6 +8,7 @@ import type {
 } from '@rong/shared';
 import { SUIT_META } from './Card';
 import { getApiBaseUrl } from '../hooks/useGameSocket';
+import { getTeamColor, getTeamName } from '../theme/teams';
 import {
   AvatarGraphic,
   PRESET_AVATARS,
@@ -142,7 +143,7 @@ export function RoundResultDialog({
       <div className="dialog-header">
         <h1 id="round-result-title">
           {isMatchOver
-            ? `Match Over — Team ${(matchWinnerTeam ?? 0) === 0 ? 'A' : 'B'} Wins!`
+            ? `Match Over — ${getTeamName(matchWinnerTeam ?? 0)} Wins!`
             : `Round ${summary.roundNumber} Result`}
         </h1>
       </div>
@@ -152,8 +153,11 @@ export function RoundResultDialog({
       ) : (
         <>
           <p>
-            <strong>{bidderName}</strong> (Team{' '}
-            {(summary.biddingTeam ?? 0) === 0 ? 'A' : 'B'}) bid{' '}
+            <strong>{bidderName}</strong> (
+            <strong style={{ color: getTeamColor(summary.biddingTeam ?? 0) }}>
+              {getTeamName(summary.biddingTeam ?? 0)}
+            </strong>
+            ) bid{' '}
             <strong>{summary.bidAmount}</strong> with{' '}
             <strong>
               {summary.trumpSuit
@@ -169,6 +173,15 @@ export function RoundResultDialog({
               {summary.bidMet ? 'Bid Met (+Bid)' : 'Bid Missed (-Bid)'}
             </strong>
           </p>
+
+          {summary.skipReason && (
+            <p
+              data-testid="round-skip-reason"
+              style={{ color: 'var(--accent-gold)', fontWeight: 700, fontSize: '0.92rem' }}
+            >
+              {summary.skipReason}
+            </p>
+          )}
 
           {summary.lastTrickVoided && (
             <p style={{ color: 'var(--accent-gold)', fontSize: '0.9rem' }}>
@@ -189,7 +202,12 @@ export function RoundResultDialog({
             <tbody>
               {[0, 1].map((teamIdx) => (
                 <tr key={teamIdx}>
-                  <th scope="row">Team {teamIdx === 0 ? 'A' : 'B'}</th>
+                  <th
+                    scope="row"
+                    style={{ color: getTeamColor(teamIdx as TeamId) }}
+                  >
+                    {getTeamName(teamIdx as TeamId)}
+                  </th>
                   <td>{summary.teamTricks[teamIdx]}</td>
                   <td>
                     {summary.scoreDeltas[teamIdx] > 0
@@ -353,8 +371,8 @@ export function LeaderboardDialog({
           <div className="teams-grid" style={{ marginBlock: '0.5rem 1rem' }}>
             {[0, 1].map((teamIdx) => (
               <div key={teamIdx} className={`team-column team-${teamIdx}`}>
-                <h2>
-                  Team {teamIdx === 0 ? 'A' : 'B'}: {room.teamScores[teamIdx]} pts
+                <h2 style={{ color: getTeamColor(teamIdx as TeamId) }}>
+                  {getTeamName(teamIdx as TeamId)}: {room.teamScores[teamIdx]} pts
                 </h2>
                 <div style={{ fontSize: '0.88rem', color: 'var(--text-muted)' }}>
                   {room.seats
@@ -376,8 +394,8 @@ export function LeaderboardDialog({
                   <th scope="col">Rd</th>
                   <th scope="col">Bid</th>
                   <th scope="col">Tricks</th>
-                  <th scope="col">Team A</th>
-                  <th scope="col">Team B</th>
+                  <th scope="col">{getTeamName(0)}</th>
+                  <th scope="col">{getTeamName(1)}</th>
                 </tr>
               </thead>
               <tbody>
@@ -387,7 +405,7 @@ export function LeaderboardDialog({
                     <td>
                       {r.voidReason === 'all_skipped'
                         ? 'Void (All Pass)'
-                        : `Team ${(r.biddingTeam ?? 0) === 0 ? 'A' : 'B'} · ${r.bidAmount} ${r.trumpSuit ? SUIT_META[r.trumpSuit].symbol : ''}`}
+                        : `${getTeamName((r.biddingTeam ?? 0) as TeamId)} · ${r.bidAmount} ${r.trumpSuit ? SUIT_META[r.trumpSuit].symbol : ''}`}
                     </td>
                     <td>
                       {r.voidReason === 'all_skipped'
@@ -642,6 +660,91 @@ export function AvatarPickerDialog({
             </button>
           );
         })}
+      </div>
+    </dialog>
+  );
+}
+
+interface SkipRoundDialogProps {
+  open: boolean;
+  met: boolean;
+  biddingTeamName: string;
+  bidAmount: number | null;
+  onConfirm: () => void;
+  onClose: () => void;
+}
+
+export function SkipRoundDialog({
+  open,
+  met,
+  biddingTeamName,
+  bidAmount,
+  onConfirm,
+  onClose,
+}: SkipRoundDialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  const noteText = met
+    ? 'Bid met. Finish the round now?'
+    : 'Bid cannot be met. End the round now?';
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="skip-round-title"
+      {...({ closedby: 'any' } as Record<string, string>)}
+      onClose={onClose}
+    >
+      <div className="dialog-header">
+        <h1 id="skip-round-title">Skip round</h1>
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-label="Cancel skip"
+          onClick={onClose}
+        >
+          Cancel
+        </button>
+      </div>
+      <p data-testid="skip-dialog-note">{noteText}</p>
+      {bidAmount !== null && (
+        <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem' }}>
+          {biddingTeamName} will receive{' '}
+          <strong>{met ? `+${bidAmount}` : `-${bidAmount}`}</strong> points.
+        </p>
+      )}
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'flex-end',
+          gap: '0.6rem',
+          marginBlockStart: '1rem',
+        }}
+      >
+        <button type="button" className="btn" onClick={onClose}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          autoFocus
+          onClick={() => {
+            onConfirm();
+            onClose();
+          }}
+        >
+          Confirm Skip
+        </button>
       </div>
     </dialog>
   );

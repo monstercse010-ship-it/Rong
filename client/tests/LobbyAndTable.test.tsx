@@ -134,7 +134,7 @@ function makeBaseRoom(overrides: Partial<RoomView> = {}): RoomView {
 }
 
 describe('LobbyScreen UI', () => {
-  it('places my seat bottom-centre, opponents clockwise in oval slots, and alternates Team A (1,3,5) vs Team B (2,4,6)', () => {
+  it('places my seat bottom-centre, opponents clockwise in oval slots, and alternates Warbringers (1,3,5) vs Howlers (2,4,6)', () => {
     render(
       <LobbyScreen
         status="connected"
@@ -154,12 +154,12 @@ describe('LobbyScreen UI', () => {
     );
 
     const expectedSlots = [
-      { id: 'lobby-seat-1', slot: 'oval-slot-bottom-center', team: 'Team A', cls: 'team-0' },
-      { id: 'lobby-seat-2', slot: 'oval-slot-mid-left', team: 'Team B', cls: 'team-1' },
-      { id: 'lobby-seat-3', slot: 'oval-slot-top-left', team: 'Team A', cls: 'team-0' },
-      { id: 'lobby-seat-4', slot: 'oval-slot-top-center', team: 'Team B', cls: 'team-1' },
-      { id: 'lobby-seat-5', slot: 'oval-slot-top-right', team: 'Team A', cls: 'team-0' },
-      { id: 'lobby-seat-6', slot: 'oval-slot-mid-right', team: 'Team B', cls: 'team-1' },
+      { id: 'lobby-seat-1', slot: 'oval-slot-bottom-center', team: 'Warbringers', cls: 'team-0' },
+      { id: 'lobby-seat-2', slot: 'oval-slot-mid-left', team: 'Howlers', cls: 'team-1' },
+      { id: 'lobby-seat-3', slot: 'oval-slot-top-left', team: 'Warbringers', cls: 'team-0' },
+      { id: 'lobby-seat-4', slot: 'oval-slot-top-center', team: 'Howlers', cls: 'team-1' },
+      { id: 'lobby-seat-5', slot: 'oval-slot-top-right', team: 'Warbringers', cls: 'team-0' },
+      { id: 'lobby-seat-6', slot: 'oval-slot-mid-right', team: 'Howlers', cls: 'team-1' },
     ];
 
     for (const exp of expectedSlots) {
@@ -339,7 +339,7 @@ describe('TableScreen UI', () => {
       />,
     );
 
-    expect(screen.getByTestId('score-capsule')).toHaveTextContent('You 12 to 21 Them -5');
+    expect(screen.getByTestId('score-capsule')).toHaveTextContent('Warbringers 12 to 21 Howlers -5');
     expect(screen.getByTestId('center-trick-count')).toHaveTextContent('3 - 2');
     expect(screen.getByTestId('highest-bid-badge')).toHaveTextContent('Bid 5');
     expect(screen.getByTestId('trump-indicator')).toHaveTextContent('♠');
@@ -426,11 +426,11 @@ describe('Round and Match Result Dialogs', () => {
       />,
     );
 
-    expect(screen.getByRole('dialog')).toHaveTextContent('Match Over — Team A Wins!');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Match Over — Warbringers Wins!');
     fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
     expect(onPlayAgain).toHaveBeenCalledTimes(1);
 
-    // -21 case: Team A drops to -21 -> Team B wins
+    // -21 case: Warbringers drops to -21 -> Howlers wins
     rerender(
       <RoundResultDialog
         open
@@ -456,7 +456,7 @@ describe('Round and Match Result Dialogs', () => {
         }}
       />,
     );
-    expect(screen.getByRole('dialog')).toHaveTextContent('Match Over — Team B Wins!');
+    expect(screen.getByRole('dialog')).toHaveTextContent('Match Over — Howlers Wins!');
   });
 });
 
@@ -682,14 +682,14 @@ describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () =>
     const tableEl = screen.getByTestId('table-screen');
     expect(tableEl).toHaveClass('is-mobile');
 
-    // Six seats clockwise around the oval: 1,3,5 Team A (green), 2,4,6 Team B (orange)
+    // Six seats clockwise around the oval: 1,3,5 Warbringers (blue), 2,4,6 Howlers (red)
     const expectedSeatLayout = [
-      { id: 'table-seat-1', slot: 'bottom-center', team: 'Team A', teamCls: 'team-0', count: 3, name: 'You' },
-      { id: 'table-seat-2', slot: 'lower-left', team: 'Team B', teamCls: 'team-1', count: 7, name: 'Tuli' },
-      { id: 'table-seat-3', slot: 'upper-left', team: 'Team A', teamCls: 'team-0', count: 8, name: 'Tariq' },
-      { id: 'table-seat-4', slot: 'top-center', team: 'Team B', teamCls: 'team-1', count: 6, name: 'Rafi' },
-      { id: 'table-seat-5', slot: 'upper-right', team: 'Team A', teamCls: 'team-0', count: 9, name: 'Mira' },
-      { id: 'table-seat-6', slot: 'lower-right', team: 'Team B', teamCls: 'team-1', count: 5, name: 'Zain' },
+      { id: 'table-seat-1', slot: 'bottom-center', team: 'Warbringers', teamCls: 'team-0', count: 3, name: 'You' },
+      { id: 'table-seat-2', slot: 'lower-left', team: 'Howlers', teamCls: 'team-1', count: 7, name: 'Tuli' },
+      { id: 'table-seat-3', slot: 'upper-left', team: 'Warbringers', teamCls: 'team-0', count: 8, name: 'Tariq' },
+      { id: 'table-seat-4', slot: 'top-center', team: 'Howlers', teamCls: 'team-1', count: 6, name: 'Rafi' },
+      { id: 'table-seat-5', slot: 'upper-right', team: 'Warbringers', teamCls: 'team-0', count: 9, name: 'Mira' },
+      { id: 'table-seat-6', slot: 'lower-right', team: 'Howlers', teamCls: 'team-1', count: 5, name: 'Zain' },
     ];
     for (const item of expectedSeatLayout) {
       const seatEl = screen.getByTestId(item.id);
@@ -711,8 +711,8 @@ describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () =>
     expect(within(screen.getByTestId('table-seat-3')).getByTestId('bidder-badge-3')).toHaveTextContent('Bid 6');
     expect(within(activeSeat).queryByTestId('bidder-badge-1')).toBeNull();
 
-    // Top bar shows score target 21 ("You 6 to 21 Them 0")
-    expect(screen.getByTestId('score-capsule')).toHaveTextContent('You 6 to 21 Them 0');
+    // Top bar shows score target 21 ("Warbringers 6 to 21 Howlers 0")
+    expect(screen.getByTestId('score-capsule')).toHaveTextContent('Warbringers 6 to 21 Howlers 0');
     expect(screen.getByTestId('score-target')).toHaveTextContent('to 21');
 
     // Center circle shows trump symbol, Bid 6, and trick count 2 - 1
@@ -751,13 +751,15 @@ describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () =>
     fireEvent.click(within(handRegion).getByRole('button', { name: /9 of Hearts/i }));
     expect(onPlayCard).toHaveBeenCalledWith('heart-9');
 
-    // CSS uses green for Team A, orange for Team B, and 44px mobile touch targets
+    // CSS uses Warbringers blue (#2f6fe4), Howlers red (#d93a3a), and 44px mobile touch targets
     const cssText = fs.readFileSync(
       path.resolve(__dirname, '../src/styles/app.css'),
       'utf8',
     );
-    expect(cssText).toMatch(/--table-team-a:\s*#22c55e/);
-    expect(cssText).toMatch(/--table-team-b:\s*#fb923c/);
+    expect(cssText).toMatch(/--team-warbringers:\s*#2f6fe4/);
+    expect(cssText).toMatch(/--team-howlers:\s*#d93a3a/);
+    expect(cssText).toMatch(/--table-team-a:\s*var\(--team-warbringers\)/);
+    expect(cssText).toMatch(/--table-team-b:\s*var\(--team-howlers\)/);
     expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.icon-round-btn[\s\S]*?min-block-size:\s*44px/);
     expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.bid-num-btn[\s\S]*?min-block-size:\s*44px/);
     expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s+\.rong-card-shell[\s\S]*?min-block-size:\s*44px/);
@@ -1815,5 +1817,188 @@ describe('Mobile Bigger Cards & Simultaneous Bidding UI', () => {
     );
     expect(screen.queryByTestId('hand-two-rows')).toBeNull();
     expect(screen.getByTestId('hand-single-row')).toBeInTheDocument();
+  });
+});
+
+describe('Warbringers / Howlers team styling and host-only Skip round UI', () => {
+  it('shows Warbringers (blue) and Howlers (red) in score capsule, avatar outer rings, and 3px played-card borders', () => {
+    const seats = makeLobbySeats();
+    seats.forEach((s, idx) => {
+      s.kind = idx === 0 ? 'human' : 'bot';
+      s.status = idx === 0 ? 'ready' : 'bot';
+      s.connected = true;
+      s.cardCount = 7;
+    });
+
+    const room = makeBaseRoom({
+      phase: 'playing',
+      roundNumber: 1,
+      seats,
+      currentTurnSeatIndex: 0,
+      trumpSuit: 'spade',
+      highestBid: 6,
+      highestBidderSeatIndex: 0,
+      teamScores: [7, 4],
+      teamTricks: [2, 1],
+      currentTrick: [
+        { seatIndex: 4, card: { kind: 'standard', id: 'heart-Q', suit: 'heart', rank: 'Q' } }, // Warbringers
+        { seatIndex: 5, card: { kind: 'standard', id: 'heart-K', suit: 'heart', rank: 'K' } }, // Howlers
+      ],
+      myHand: [{ kind: 'standard', id: 'heart-A', suit: 'heart', rank: 'A' }],
+      legalCardIds: ['heart-A'],
+    });
+
+    render(
+      <TableScreen
+        room={room}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onSkipRound={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    const capsule = screen.getByTestId('score-capsule');
+    expect(capsule).toHaveTextContent('Warbringers 7');
+    expect(capsule).toHaveTextContent('Howlers 4');
+    expect(screen.getByTestId('score-warbringers').style.color).toBe('rgb(47, 111, 228)');
+    expect(screen.getByTestId('score-howlers').style.color).toBe('rgb(217, 58, 58)');
+
+    // Avatar outer rings: 1,3,5 = blue (#2f6fe4), 2,4,6 = red (#d93a3a)
+    expect(screen.getByTestId('table-avatar-btn-1').style.borderColor).toBe('rgb(47, 111, 228)');
+    expect(screen.getByTestId('table-avatar-btn-3').style.borderColor).toBe('rgb(47, 111, 228)');
+    expect(screen.getByTestId('table-avatar-btn-5').style.borderColor).toBe('rgb(47, 111, 228)');
+    expect(screen.getByTestId('table-avatar-btn-2').style.borderColor).toBe('rgb(217, 58, 58)');
+    expect(screen.getByTestId('table-avatar-btn-4').style.borderColor).toBe('rgb(217, 58, 58)');
+    expect(screen.getByTestId('table-avatar-btn-6').style.borderColor).toBe('rgb(217, 58, 58)');
+
+    // Played card borders: Warbringer card (seat 5 -> index 4) blue; Howler card (seat 6 -> index 5) red
+    expect(screen.getByTestId('played-card-frame-5').style.borderColor).toBe('rgb(47, 111, 228)');
+    expect(screen.getByTestId('played-card-frame-6').style.borderColor).toBe('rgb(217, 58, 58)');
+  });
+
+  it('shows Skip round to the host with matching note when decided (met and unreachable), opens confirm dialog, and hides from non-hosts or open rounds', () => {
+    const onSkipRound = vi.fn();
+    const baseSeats = makeLobbySeats();
+    baseSeats.forEach((s, idx) => {
+      s.kind = idx <= 1 ? 'human' : 'bot';
+      s.status = idx === 0 ? 'ready' : idx === 1 ? 'joined' : 'bot';
+      s.connected = true;
+      s.isHost = idx === 0;
+      s.cardCount = 3;
+    });
+
+    // 1. Outcome still open (bid 6, teamTricks [5, 3]) -> Skip hidden even for host
+    const openRoom = makeBaseRoom({
+      phase: 'playing',
+      roundNumber: 1,
+      seats: baseSeats,
+      mySeatIndex: 0,
+      highestBid: 6,
+      highestBidderSeatIndex: 0,
+      trumpSuit: 'spade',
+      teamTricks: [5, 3],
+      trickNumber: 9,
+      myHand: [{ kind: 'standard', id: 'spade-A', suit: 'spade', rank: 'A' }],
+    });
+
+    const { rerender } = render(
+      <TableScreen
+        room={openRoom}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onSkipRound={onSkipRound}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Skip round' })).toBeNull();
+
+    // 2. Bid met (teamTricks [6, 2]) + host -> Skip visible with "Bid met. Finish the round now?" and <dialog> confirmation
+    const metRoom = { ...openRoom, teamTricks: [6, 2] as [number, number] };
+    rerender(
+      <TableScreen
+        room={metRoom}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onSkipRound={onSkipRound}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('skip-round-note')).toHaveTextContent('Bid met. Finish the round now?');
+    fireEvent.click(screen.getByRole('button', { name: 'Skip round' }));
+    const dialog = screen.getByRole('dialog');
+    expect(dialog).toHaveTextContent('Bid met. Finish the round now?');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Confirm Skip' }));
+    expect(onSkipRound).toHaveBeenCalledTimes(1);
+
+    // 3. Unreachable (bid 6, opponent wins 4 of 9 -> [3, 4]) + host -> "Bid cannot be met. End the round now?"
+    const missedRoom = { ...openRoom, teamTricks: [3, 4] as [number, number] };
+    rerender(
+      <TableScreen
+        room={missedRoom}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onSkipRound={onSkipRound}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('skip-round-note')).toHaveTextContent('Bid cannot be met. End the round now?');
+
+    // 4. Non-host (mySeatIndex: 1) when decided -> Skip button hidden
+    rerender(
+      <TableScreen
+        room={{ ...metRoom, mySeatIndex: 1 }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onSkipRound={onSkipRound}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('button', { name: 'Skip round' })).toBeNull();
+  });
+
+  it('displays skipReason in RoundResultDialog when round ended early via Skip', () => {
+    render(
+      <RoundResultDialog
+        open
+        room={makeBaseRoom({ phase: 'round_result' })}
+        isMatchOver={false}
+        matchWinnerTeam={null}
+        isHost
+        onNextRound={vi.fn()}
+        onPlayAgain={vi.fn()}
+        onLeave={vi.fn()}
+        summary={{
+          roundNumber: 1,
+          voidReason: null,
+          skipReason: 'Skipped (bid met)',
+          bidderSeatIndex: 0,
+          biddingTeam: 0,
+          bidAmount: 6,
+          trumpSuit: 'heart',
+          teamTricks: [6, 1],
+          bidMet: true,
+          scoreDeltas: [6, 0],
+          teamTotalsAfter: [6, 0],
+          lastTrickVoided: false,
+        }}
+      />,
+    );
+    expect(screen.getByTestId('round-skip-reason')).toHaveTextContent('Skipped (bid met)');
   });
 });

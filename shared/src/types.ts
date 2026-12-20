@@ -97,6 +97,7 @@ export interface TrickResolution {
 export interface RoundSummary {
   roundNumber: number;
   voidReason: 'all_skipped' | null;
+  skipReason?: 'Skipped (bid met)' | 'Skipped (bid cannot be met)' | null;
   bidderSeatIndex: number | null;
   biddingTeam: TeamId | null;
   bidAmount: number | null;
@@ -210,6 +211,9 @@ export type ClientMessage =
       type: 'play_card';
       cardId: string;
       asSeatIndex?: number;
+    }
+  | {
+      type: 'skipRound';
     }
   | {
       type: 'next_round';

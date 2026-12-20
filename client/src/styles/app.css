@@ -11,8 +11,10 @@
   --text-muted: #c4b5fd;
   --accent-gold: #f5b942;
   --accent-emerald: #34d399;
-  --team-a: #38bdf8;
-  --team-b: #fb923c;
+  --team-warbringers: #2f6fe4;
+  --team-howlers: #d93a3a;
+  --team-a: var(--team-warbringers);
+  --team-b: var(--team-howlers);
   --danger: #f87171;
   --card-bg: #fcfaf4;
   --card-red: #c81e2b;
@@ -469,13 +471,13 @@ dialog::backdrop {
 }
 
 .seat-avatar.team-0 {
-  border: 2px solid var(--team-a);
-  color: #bae6fd;
+  border: 2.5px solid var(--team-a);
+  color: #bfdbfe;
 }
 
 .seat-avatar.team-1 {
-  border: 2px solid var(--team-b);
-  color: #fed7aa;
+  border: 2.5px solid var(--team-b);
+  color: #fecaca;
 }
 
 .seat-avatar.is-empty {
@@ -560,13 +562,13 @@ dialog::backdrop {
 }
 
 .hud-pill.team-0 {
-  border: 1px solid rgba(56, 189, 248, 0.45);
-  color: #bae6fd;
+  border: 1px solid rgba(47, 111, 228, 0.55);
+  color: #93c5fd;
 }
 
 .hud-pill.team-1 {
-  border: 1px solid rgba(251, 146, 60, 0.45);
-  color: #fed7aa;
+  border: 1px solid rgba(217, 58, 58, 0.55);
+  color: #fca5a5;
 }
 
 .hud-pill.trump {
@@ -846,10 +848,10 @@ dialog::backdrop {
    Rong In-Game Table Layout (Desktop + Mobile Portrait 390 x 844)
    ========================================================================== */
 .table-page {
-  --table-team-a: #22c55e;
-  --table-team-a-soft: rgba(34, 197, 94, 0.2);
-  --table-team-b: #fb923c;
-  --table-team-b-soft: rgba(251, 146, 60, 0.22);
+  --table-team-a: var(--team-warbringers);
+  --table-team-a-soft: rgba(47, 111, 228, 0.22);
+  --table-team-b: var(--team-howlers);
+  --table-team-b-soft: rgba(217, 58, 58, 0.22);
   min-block-size: 100dvh;
   inline-size: 100%;
   max-inline-size: 100%;
@@ -1048,12 +1050,14 @@ dialog::backdrop {
   gap: 0.32rem;
 }
 
+.score-side.team-0,
 .score-side.team-0 strong {
-  color: #86efac;
+  color: var(--table-team-a);
 }
 
+.score-side.team-1,
 .score-side.team-1 strong {
-  color: #fdba74;
+  color: var(--table-team-b);
 }
 
 .team-dot {
@@ -1260,24 +1264,21 @@ dialog::backdrop {
 
 .table-seat-avatar.team-0 {
   background: radial-gradient(circle at 32% 30%, #742041 0%, #3b0e23 100%);
-  border: 2.5px solid var(--table-team-a);
-  color: #fce7f3;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.34), 0 4px 12px rgba(0, 0, 0, 0.58);
+  border: 3px solid var(--table-team-a);
+  color: #dbeafe;
+  box-shadow: 0 0 12px rgba(47, 111, 228, 0.42), 0 4px 12px rgba(0, 0, 0, 0.58);
 }
 
 .table-seat-avatar.team-1 {
   background: radial-gradient(circle at 32% 30%, #742041 0%, #3b0e23 100%);
-  border: 2.5px solid var(--table-team-b);
-  color: #ffedd5;
-  box-shadow: 0 0 12px rgba(217, 70, 239, 0.34), 0 4px 12px rgba(0, 0, 0, 0.58);
+  border: 3px solid var(--table-team-b);
+  color: #fee2e2;
+  box-shadow: 0 0 12px rgba(217, 58, 58, 0.42), 0 4px 12px rgba(0, 0, 0, 0.58);
 }
 
 .table-seat-avatar.is-active {
-  background: radial-gradient(circle at 35% 30%, #fde68a 0%, #e5a324 68%, #9a5b0c 100%);
-  border-color: #fde68a;
-  color: #1c1008;
   box-shadow:
-    0 0 0 3px rgba(251, 191, 36, 0.52),
+    0 0 0 3px rgba(251, 191, 36, 0.58),
     0 0 24px rgba(245, 158, 11, 0.92);
 }
 
@@ -1320,11 +1321,11 @@ dialog::backdrop {
 }
 
 .table-seat.team-0 .table-seat-name {
-  border-color: rgba(34, 197, 94, 0.48);
+  border-color: rgba(47, 111, 228, 0.6);
 }
 
 .table-seat.team-1 .table-seat-name {
-  border-color: rgba(251, 146, 60, 0.48);
+  border-color: rgba(217, 58, 58, 0.6);
 }
 
 .table-seat-cards {
@@ -1402,11 +1403,11 @@ dialog::backdrop {
 }
 
 .center-trick-count .trick-num.team-0 {
-  color: #86efac;
+  color: #60a5fa;
 }
 
 .center-trick-count .trick-num.team-1 {
-  color: #fdba74;
+  color: #f87171;
 }
 
 .center-trick-count .trick-sep {
@@ -1461,23 +1462,54 @@ dialog::backdrop {
 }
 
 .played-card-frame {
-  border-radius: 7px;
+  border: 3px solid transparent;
+  border-radius: 9px;
+  overflow: hidden;
   box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+}
+
+.played-trick-card.team-0 .played-card-frame {
+  border-color: var(--table-team-a);
+}
+
+.played-trick-card.team-1 .played-card-frame {
+  border-color: var(--table-team-b);
 }
 
 @keyframes latestPlayGold {
   0% {
-    box-shadow: 0 0 0 3px #f0c25c, 0 0 20px rgba(240, 194, 92, 0.95);
+    box-shadow: 0 0 0 3px rgba(240, 194, 92, 0.95), 0 0 22px rgba(240, 194, 92, 0.95);
     filter: drop-shadow(0 0 8px rgba(240, 194, 92, 0.85));
   }
   85% {
-    box-shadow: 0 0 0 3px #f0c25c, 0 0 12px rgba(240, 194, 92, 0.7);
+    box-shadow: 0 0 0 3px rgba(240, 194, 92, 0.72), 0 0 12px rgba(240, 194, 92, 0.7);
     filter: drop-shadow(0 0 4px rgba(240, 194, 92, 0.55));
   }
   100% {
     box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
     filter: none;
   }
+}
+
+.skip-round-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 0.55rem;
+  margin-inline: auto;
+  margin-block-end: 0.2rem;
+  padding: 0.36rem 0.72rem;
+  border-radius: 999px;
+  background: rgba(24, 15, 48, 0.92);
+  border: 1px solid rgba(240, 194, 92, 0.52);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45);
+}
+
+.skip-round-note {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--accent-gold);
 }
 
 .played-trick-card.is-last-played .played-card-frame {
@@ -1668,9 +1700,9 @@ dialog::backdrop {
   }
 
   .table-page .score-capsule {
-    font-size: 0.84rem;
-    padding: 0.36rem 0.78rem;
-    gap: 0.45rem;
+    font-size: clamp(0.72rem, 3.1vw, 0.82rem);
+    padding: 0.34rem 0.62rem;
+    gap: 0.36rem;
   }
 
   .table-page .felt-oval-arena {
@@ -1833,9 +1865,9 @@ dialog::backdrop {
 }
 
 .table-page.is-mobile .score-capsule {
-  font-size: 0.84rem;
-  padding: 0.36rem 0.78rem;
-  gap: 0.45rem;
+  font-size: clamp(0.72rem, 3.1vw, 0.82rem);
+  padding: 0.34rem 0.62rem;
+  gap: 0.36rem;
 }
 
 .table-page.is-mobile .felt-oval-arena {

@@ -25,8 +25,47 @@ export function getTeamForSeat(seatIndex: number): TeamId {
   return (seatIndex % 2 === 0 ? 0 : 1) as TeamId;
 }
 
+export const TEAM_NAMES: Record<TeamId, string> = {
+  0: 'Warbringers',
+  1: 'Howlers',
+};
+
+export function getTeamName(team: TeamId): string {
+  return TEAM_NAMES[team];
+}
+
 export function getTotalTricksPerRound(mode: GameMode): number {
   return mode === 6 ? 9 : 13;
+}
+
+export interface RoundOutcomeDecision {
+  decided: boolean;
+  met: boolean;
+}
+
+export function roundOutcomeDecided(
+  state: {
+    mode: GameMode;
+    highestBid: number | null;
+    teamTricks: readonly [number, number];
+  },
+  biddingTeam: TeamId,
+): RoundOutcomeDecision {
+  if (state.highestBid === null) {
+    return { decided: false, met: false };
+  }
+  const totalTricks = getTotalTricksPerRound(state.mode);
+  const biddingTeamTricks = state.teamTricks[biddingTeam];
+  const opponentTeam = (biddingTeam === 0 ? 1 : 0) as TeamId;
+  const opponentTricks = state.teamTricks[opponentTeam];
+
+  if (biddingTeamTricks >= state.highestBid) {
+    return { decided: true, met: true };
+  }
+  if (opponentTricks > totalTricks - state.highestBid) {
+    return { decided: true, met: false };
+  }
+  return { decided: false, met: false };
 }
 
 export function getValidBids(highestBid: number | null): number[] {

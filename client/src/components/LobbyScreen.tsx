@@ -3,6 +3,7 @@ import type { BotDifficulty, GameMode, RoomView, SeatKind } from '@rong/shared';
 import type { ConnectionStatus } from '../hooks/useGameSocket';
 import { AddBotDialog, AvatarPickerDialog } from './Modals';
 import { SeatAvatar } from './SeatAvatar';
+import { getTeamName } from '../theme/teams';
 
 export function getOvalSlotClass(offset: number, mode: GameMode): string {
   if (mode === 4) {
@@ -156,8 +157,8 @@ export function LobbyScreen({
                 <p className="lobby-subtitle">
                   {roomView.mode} Players (
                   {roomView.mode === 6
-                    ? 'Seats 1,3,5 Team A · Seats 2,4,6 Team B'
-                    : 'Seats 1,3 Team A · Seats 2,4 Team B'}
+                    ? 'Seats 1,3,5 Warbringers · Seats 2,4,6 Howlers'
+                    : 'Seats 1,3 Warbringers · Seats 2,4 Howlers'}
                   )
                 </p>
               </div>
@@ -248,17 +249,17 @@ export function LobbyScreen({
               </p>
               <div className="center-meta-badges">
                 <span className="hud-pill team-0">
-                  Team A: Seats 1, 3{roomView.mode === 6 ? ', 5' : ''}
+                  Warbringers: Seats 1, 3{roomView.mode === 6 ? ', 5' : ''}
                 </span>
                 <span className="hud-pill team-1">
-                  Team B: Seats 2, 4{roomView.mode === 6 ? ', 6' : ''}
+                  Howlers: Seats 2, 4{roomView.mode === 6 ? ', 6' : ''}
                 </span>
               </div>
             </div>
 
             {orderedSeats.map(({ offset, seat }) => {
               const isMe = seat.seatIndex === mySeatIndex;
-              const teamLabel = seat.team === 0 ? 'Team A' : 'Team B';
+              const teamLabel = getTeamName(seat.team);
               const slotClass = getOvalSlotClass(offset, roomView.mode);
 
               return (
