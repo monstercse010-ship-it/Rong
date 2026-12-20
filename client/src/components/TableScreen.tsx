@@ -145,12 +145,16 @@ function useCountdown(deadline: TurnDeadline | null): {
 } {
   const [now, setNow] = useState(() => Date.now());
 
+  const deadlineKey = deadline
+    ? `${deadline.phase}:${deadline.seatIndex}:${deadline.expiresAtMs}:${deadline.durationMs}`
+    : null;
+
   useEffect(() => {
-    if (!deadline) return;
+    if (!deadlineKey) return;
     setNow(Date.now());
     const id = setInterval(() => setNow(Date.now()), 100);
     return () => clearInterval(id);
-  }, [deadline]);
+  }, [deadlineKey]);
 
   if (!deadline) {
     return { secondsLeft: 0, pct: 0 };
