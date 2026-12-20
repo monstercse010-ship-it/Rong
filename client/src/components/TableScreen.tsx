@@ -215,6 +215,9 @@ function formatStatusLine(
     const targetName = decisionSeat?.name ?? 'Player';
     return `Waiting for ${targetName} to decide on a new deal (${secondsLeft} s)`;
   }
+  if (room.phase === 'trick_resolution' && room.lastTrick?.deadlock) {
+    return 'Joker lead, no winner, no score';
+  }
   if (room.phase === 'playing' && activeSeat) {
     return activeIdx === mySeatIndex
       ? 'Your turn — tap a card to play'
@@ -728,8 +731,9 @@ export function TableScreen({
   }
 
   const isPlayingTurn = !isDealing && room.phase === 'playing' && isMyTurn;
+  const isLastTrick = room.trickNumber === room.totalTricks;
   const legalMoves = isPlayingTurn
-    ? getLegalMoves(visibleMyHand, room.currentTrick)
+    ? getLegalMoves(visibleMyHand, room.currentTrick, isLastTrick)
     : [];
   const legalSet = new Set(legalMoves.map((c) => c.id));
 
@@ -1328,6 +1332,15 @@ export function TableScreen({
             ? ` (${secondsLeft}s)`
             : ''}
         </p>
+        {room.phase === 'trick_resolution' && room.lastTrick?.deadlock && (
+          <span
+            className="deadlock-notice"
+            data-testid="deadlock-notice"
+            role="status"
+          >
+            Joker lead, no winner, no score
+          </span>
+        )}
       </div>
 
       <section className="hand-dock" aria-label="Your hand">

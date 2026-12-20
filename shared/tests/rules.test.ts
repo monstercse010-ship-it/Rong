@@ -1009,3 +1009,368 @@ describe('Number-only hand check (2..10 only), 10s window, sequential seats, and
     expect(state.phase).toBe('bidding');
   });
 });
+
+describe('Joker-only hand deadlock lead rule', () => {
+  it('rejects leading with a Joker when a non-Joker exists, and accepts Joker lead when Jokers-only', () => {
+    const mixed: Card[] = [joker1, std('spade', '7')];
+    expect(getLegalMoves(mixed, []).map((c) => c.id)).toEqual(['spade-7']);
+
+    const jokersOnly: Card[] = [joker1];
+    expect(getLegalMoves(jokersOnly, []).map((c) => c.id)).toEqual(['joker-1']);
+  });
+
+  it('voids a mid-round deadlock trick (deadlock=true, no winner, no trick win, no score) and advances leader in turn order', () => {
+    let state: PureMatchState = {
+      mode: 6,
+      phase: 'playing',
+      roundNumber: 1,
+      dealerSeatIndex: 5,
+      hands: [
+        [std('spade', '2'), std('spade', '3')],
+        [std('heart', '2'), std('heart', '3')],
+        [joker1, joker2],
+        [std('club', '2'), std('club', '3')],
+        [std('diamond', '2'), std('diamond', '3')],
+        [std('spade', '4'), std('spade', '5')],
+      ],
+      currentTurnSeatIndex: 2,
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      bidHistory: [{ seatIndex: 0, bid: 5 }],
+      trumpSuit: 'spade',
+      trickNumber: 8,
+      currentTrick: [],
+      playedCards: [],
+      lastTrick: null,
+      lastTrickVoided: false,
+      teamTricks: [4, 3],
+      teamScores: [6, 0],
+      roundHistory: [],
+      matchWinnerTeam: null,
+      redealCount: 0,
+    };
+
+    // Seat 2 leads Joker-only hand -> completes trick 8 across seats 2..1
+    state = applyPureCardPlay(state, 2, 'joker-1');
+    state = applyPureCardPlay(state, 3, 'club-2');
+    state = applyPureCardPlay(state, 4, 'diamond-2');
+    state = applyPureCardPlay(state, 5, 'spade-4');
+    state = applyPureCardPlay(state, 0, 'spade-2');
+    state = applyPureCardPlay(state, 1, 'heart-2');
+
+    expect(state.phase).toBe('playing');
+    expect(state.trickNumber).toBe(9);
+    expect(state.lastTrick?.deadlock).toBe(true);
+    expect(state.lastTrick?.isVoid).toBe(true);
+    expect(state.lastTrick?.winnerSeatIndex).toBeNull();
+    expect(state.lastTrick?.winnerTeam).toBeNull();
+    expect(state.lastTrick?.reason).toBe('joker-lead-deadlock');
+    expect(state.teamTricks).toEqual([4, 3]);
+    expect(state.teamScores).toEqual([6, 0]);
+    // Next leader in turn order after Seat 2 is Seat 3
+    expect(state.currentTurnSeatIndex).toBe(3);
+  });
+
+  it('ends the round on a last-trick deadlock and scores bid on actual tricks won (9 tricks, bid 5, 4-4 -> -5 and 0)', () => {
+    let state: PureMatchState = {
+      mode: 6,
+      phase: 'playing',
+      roundNumber: 1,
+      dealerSeatIndex: 5,
+      hands: [
+        [joker1],
+        [std('heart', 'A')],
+        [std('club', 'A')],
+        [std('diamond', 'A')],
+        [std('spade', 'K')],
+        [std('heart', 'K')],
+      ],
+      currentTurnSeatIndex: 0,
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      bidHistory: [{ seatIndex: 0, bid: 5 }],
+      trumpSuit: 'spade',
+      trickNumber: 9,
+      currentTrick: [],
+      playedCards: [],
+      lastTrick: null,
+      lastTrickVoided: false,
+      teamTricks: [4, 4],
+      teamScores: [0, 0],
+      roundHistory: [],
+      matchWinnerTeam: null,
+      redealCount: 0,
+    };
+
+    state = applyPureCardPlay(state, 0, 'joker-1');
+    state = applyPureCardPlay(state, 1, 'heart-A');
+    state = applyPureCardPlay(state, 2, 'club-A');
+    state = applyPureCardPlay(state, 3, 'diamond-A');
+    state = applyPureCardPlay(state, 4, 'spade-K');
+    state = applyPureCardPlay(state, 5, 'heart-K');
+
+    expect(state.phase).toBe('round_result');
+    expect(state.lastTrick?.deadlock).toBe(true);
+    expect(state.lastTrick?.winnerSeatIndex).toBeNull();
+    expect(state.teamTricks).toEqual([4, 4]);
+    expect(state.teamScores).toEqual([-5, 0]);
+    expect(state.roundHistory[0].bidMet).toBe(false);
+    expect(state.roundHistory[0].scoreDeltas).toEqual([-5, 0]);
+  });
+
+  it('ensures timeout auto-play and all bot levels never lead a Joker unless Jokers-only', () => {
+    const base: PureMatchState = {
+      mode: 4,
+      phase: 'playing',
+      roundNumber: 1,
+      dealerSeatIndex: 3,
+      hands: [
+        [joker1, std('club', '3')],
+        [std('heart', '9')],
+        [std('diamond', '9')],
+        [std('spade', '9')],
+      ],
+      currentTurnSeatIndex: 0,
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      bidHistory: [{ seatIndex: 0, bid: 5 }],
+      trumpSuit: 'spade',
+      trickNumber: 13,
+      currentTrick: [],
+      playedCards: [],
+      lastTrick: null,
+      lastTrickVoided: false,
+      teamTricks: [6, 6],
+      teamScores: [0, 0],
+      roundHistory: [],
+      matchWinnerTeam: null,
+      redealCount: 0,
+    };
+
+    for (const difficulty of ['easy', 'medium', 'high'] as const) {
+      const botChoice = chooseBotCard({
+        hand: base.hands[0],
+        currentTrick: [],
+        trumpSuit: 'spade',
+        seatIndex: 0,
+        mode: 4,
+        trickNumber: 13,
+        teamTricks: [6, 6],
+        biddingTeam: 0,
+        bidAmount: 5,
+        difficulty,
+      });
+      expect(botChoice.id).toBe('club-3');
+    }
+
+    const afterTimeoutNonJoker = applyPurePlayTimeout(base);
+    expect(afterTimeoutNonJoker.currentTrick[0].card.id).toBe('club-3');
+
+    const jokersOnlyState: PureMatchState = {
+      ...base,
+      hands: [[joker1], [std('heart', '9')], [std('diamond', '9')], [std('spade', '9')]],
+    };
+    const afterTimeoutDeadlock = applyPurePlayTimeout(jokersOnlyState);
+    expect(afterTimeoutDeadlock.currentTrick[0].card.id).toBe('joker-1');
+  });
+});
+
+describe('Single Joker per non-last trick rule', () => {
+  it('non-last trick: first Joker accepted, second Joker rejected when non-Joker exists, led-suit non-Joker still playable', () => {
+    const handWithBoth = [joker2, std('heart', '5'), std('club', '9')];
+    const trickWithJoker = [
+      { seatIndex: 0, card: std('heart', 'A') },
+      { seatIndex: 1, card: joker1 },
+    ];
+
+    // Non-last trick (isLastTrick = false): Joker 2 excluded, led-suit Heart 5 is legal
+    const legal = getLegalMoves(handWithBoth, trickWithJoker, false);
+    expect(legal.map((c) => c.id)).toEqual(['heart-5']);
+
+    // Void in led suit with Joker 2 + Club 9: Joker 2 excluded, Club 9 is legal
+    const voidHandWithJoker = [joker2, std('club', '9')];
+    expect(getLegalMoves(voidHandWithJoker, trickWithJoker, false).map((c) => c.id)).toEqual(['club-9']);
+
+    // In applyPureCardPlay on trick 1 (non-last), first Joker accepted, second Joker rejected
+    let state: PureMatchState = {
+      mode: 4,
+      phase: 'playing',
+      roundNumber: 1,
+      dealerSeatIndex: 3,
+      hands: [
+        [std('heart', 'A'), std('club', '2')],
+        [joker1, std('heart', '2')],
+        [joker2, std('heart', '5')],
+        [std('heart', 'K'), std('diamond', '2')],
+      ],
+      currentTurnSeatIndex: 0,
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      bidHistory: [{ seatIndex: 0, bid: 5 }],
+      trumpSuit: 'spade',
+      trickNumber: 1,
+      currentTrick: [],
+      playedCards: [],
+      lastTrick: null,
+      lastTrickVoided: false,
+      teamTricks: [0, 0],
+      teamScores: [0, 0],
+      roundHistory: [],
+      matchWinnerTeam: null,
+      redealCount: 0,
+    };
+
+    state = applyPureCardPlay(state, 0, 'heart-A');
+    state = applyPureCardPlay(state, 1, 'joker-1');
+    expect(() => applyPureCardPlay(state, 2, 'joker-2')).toThrow(/not a legal play/i);
+
+    // Led-suit non-Joker card is accepted and first Joker wins the trick
+    state = applyPureCardPlay(state, 2, 'heart-5');
+    state = applyPureCardPlay(state, 3, 'heart-K');
+    expect(state.lastTrick?.winnerSeatIndex).toBe(1);
+    expect(state.lastTrick?.reason).toBe('joker');
+  });
+
+  it('last trick: two Jokers from different players are accepted and trick is void', () => {
+    const handWithBoth = [joker2, std('heart', '5')];
+    const trickWithJoker = [
+      { seatIndex: 0, card: std('heart', 'A') },
+      { seatIndex: 1, card: joker1 },
+    ];
+
+    const legalLast = getLegalMoves(handWithBoth, trickWithJoker, true);
+    expect(legalLast.map((c) => c.id)).toEqual(['heart-5', 'joker-2']);
+
+    let state: PureMatchState = {
+      mode: 4,
+      phase: 'playing',
+      roundNumber: 1,
+      dealerSeatIndex: 3,
+      hands: [
+        [std('heart', 'A')],
+        [joker1],
+        [joker2],
+        [std('heart', 'K')],
+      ],
+      currentTurnSeatIndex: 0,
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      bidHistory: [{ seatIndex: 0, bid: 5 }],
+      trumpSuit: 'spade',
+      trickNumber: 13,
+      currentTrick: [],
+      playedCards: [],
+      lastTrick: null,
+      lastTrickVoided: false,
+      teamTricks: [4, 8],
+      teamScores: [0, 0],
+      roundHistory: [],
+      matchWinnerTeam: null,
+      redealCount: 0,
+    };
+
+    state = applyPureCardPlay(state, 0, 'heart-A');
+    state = applyPureCardPlay(state, 1, 'joker-1');
+    state = applyPureCardPlay(state, 2, 'joker-2');
+    state = applyPureCardPlay(state, 3, 'heart-K');
+    expect(state.phase).toBe('round_result');
+    expect(state.lastTrick?.isVoid).toBe(true);
+    expect(state.lastTrick?.reason).toBe('last-trick-joker-clash');
+  });
+
+  it('Rule 5: player with only Jokers following in a non-last trick can play one with no effect', () => {
+    const trickWithJoker = [
+      { seatIndex: 0, card: std('heart', 'A') },
+      { seatIndex: 1, card: joker1 },
+    ];
+    expect(getLegalMoves([joker2], trickWithJoker, false).map((c) => c.id)).toEqual(['joker-2']);
+
+    let state: PureMatchState = {
+      mode: 4,
+      phase: 'playing',
+      roundNumber: 1,
+      dealerSeatIndex: 3,
+      hands: [
+        [std('heart', 'A'), std('club', '2')],
+        [joker1, std('heart', '2')],
+        [joker2],
+        [std('heart', 'K'), std('diamond', '2')],
+      ],
+      currentTurnSeatIndex: 0,
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      bidHistory: [{ seatIndex: 0, bid: 5 }],
+      trumpSuit: 'spade',
+      trickNumber: 1,
+      currentTrick: [],
+      playedCards: [],
+      lastTrick: null,
+      lastTrickVoided: false,
+      teamTricks: [0, 0],
+      teamScores: [0, 0],
+      roundHistory: [],
+      matchWinnerTeam: null,
+      redealCount: 0,
+    };
+
+    state = applyPureCardPlay(state, 0, 'heart-A');
+    state = applyPureCardPlay(state, 1, 'joker-1');
+    state = applyPureCardPlay(state, 2, 'joker-2');
+    state = applyPureCardPlay(state, 3, 'heart-K');
+    expect(state.lastTrick?.winnerSeatIndex).toBe(1);
+    expect(state.lastTrick?.isVoid).toBe(false);
+    expect(state.lastTrick?.reason).toBe('joker');
+  });
+
+  it('timeout auto-play and all bot levels never play a second Joker in a non-last trick unless Rule 5 applies', () => {
+    const state: PureMatchState = {
+      mode: 4,
+      phase: 'playing',
+      roundNumber: 1,
+      dealerSeatIndex: 3,
+      hands: [
+        [std('club', '2')],
+        [std('heart', '2')],
+        [joker2, std('heart', '5')],
+        [std('diamond', '2')],
+      ],
+      currentTurnSeatIndex: 2,
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      bidHistory: [{ seatIndex: 0, bid: 5 }],
+      trumpSuit: 'spade',
+      trickNumber: 2,
+      currentTrick: [
+        { seatIndex: 0, card: std('heart', 'A') },
+        { seatIndex: 1, card: joker1 },
+      ],
+      playedCards: [],
+      lastTrick: null,
+      lastTrickVoided: false,
+      teamTricks: [1, 0],
+      teamScores: [0, 0],
+      roundHistory: [],
+      matchWinnerTeam: null,
+      redealCount: 0,
+    };
+
+    for (const difficulty of ['easy', 'medium', 'high'] as const) {
+      const choice = chooseBotCard({
+        hand: state.hands[2],
+        currentTrick: state.currentTrick,
+        trumpSuit: 'spade',
+        seatIndex: 2,
+        mode: 4,
+        trickNumber: 2,
+        teamTricks: [1, 0],
+        biddingTeam: 0,
+        bidAmount: 5,
+        difficulty,
+      });
+      expect(choice.id).toBe('heart-5');
+    }
+
+    const afterTimeout = applyPurePlayTimeout(state);
+    expect(afterTimeout.currentTrick[2].card.id).toBe('heart-5');
+  });
+});

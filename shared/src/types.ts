@@ -92,7 +92,13 @@ export interface TrickResolution {
   winnerSeatIndex: number | null;
   winnerTeam: TeamId | null;
   isVoid: boolean;
-  reason: 'joker' | 'last-trick-joker-clash' | 'trump' | 'led-suit';
+  deadlock?: boolean;
+  reason:
+    | 'joker'
+    | 'joker-lead-deadlock'
+    | 'last-trick-joker-clash'
+    | 'trump'
+    | 'led-suit';
 }
 
 export interface RoundSummary {

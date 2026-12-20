@@ -292,6 +292,7 @@ export function getLedSuit(currentTrick: readonly PlayedCard[]): Suit | null {
 export function getLegalMoves(
   hand: readonly Card[],
   currentTrick: readonly PlayedCard[],
+  isLastTrick: boolean = false,
 ): Card[] {
   if (currentTrick.length === 0) {
     // Leading a trick: Jokers cannot be led while any non-Joker card exists in hand.
@@ -304,30 +305,47 @@ export function getLegalMoves(
   }
 
   const ledSuit = getLedSuit(currentTrick);
-  // If a Joker led the trick (via Joker-only fallback), there is no suit to follow; any card is legal.
+  let baseLegal: Card[];
   if (ledSuit === null) {
-    return [...hand];
+    // If a Joker led the trick (via Joker-only fallback), there is no suit to follow; any card is legal.
+    baseLegal = [...hand];
+  } else {
+    const matchingSuitCards = hand.filter(
+      (card) => card.kind === 'standard' && card.suit === ledSuit,
+    );
+    if (matchingSuitCards.length > 0) {
+      // Must follow led suit OR play a Joker ("wish").
+      const jokers = hand.filter((card) => card.kind === 'joker');
+      baseLegal = [...matchingSuitCards, ...jokers];
+    } else {
+      // No card of the led suit -> may play any card (trump or off-suit or Joker).
+      baseLegal = [...hand];
+    }
   }
 
-  const matchingSuitCards = hand.filter(
-    (card) => card.kind === 'standard' && card.suit === ledSuit,
-  );
-
-  if (matchingSuitCards.length > 0) {
-    // Must follow led suit OR play a Joker ("wish").
-    const jokers = hand.filter((card) => card.kind === 'joker');
-    return [...matchingSuitCards, ...jokers];
+  const jokerAlreadyOnTable = currentTrick.some((p) => p.card.kind === 'joker');
+  if (!isLastTrick && jokerAlreadyOnTable) {
+    const nonJokerLegal = baseLegal.filter((card) => card.kind !== 'joker');
+    if (nonJokerLegal.length > 0) {
+      return nonJokerLegal;
+    }
+    // [ASSUMED] Rule 5 fallback: only Jokers remain in hand -> allow playing one with no effect to prevent deadlock.
   }
 
-  // No card of the led suit -> may play any card (trump or off-suit or Joker).
-  return [...hand];
+  return baseLegal;
 }
 
 export interface TrickEvaluation {
   winnerSeatIndex: number | null;
   winnerTeam: TeamId | null;
   isVoid: boolean;
-  reason: 'joker' | 'last-trick-joker-clash' | 'trump' | 'led-suit';
+  deadlock: boolean;
+  reason:
+    | 'joker'
+    | 'joker-lead-deadlock'
+    | 'last-trick-joker-clash'
+    | 'trump'
+    | 'led-suit';
 }
 
 export function determineTrickWinner(
@@ -339,6 +357,18 @@ export function determineTrickWinner(
     throw new Error('Cannot determine winner of an empty trick.');
   }
 
+  // Deadlock case: led card is a Joker (only possible when leader held Jokers only).
+  // Trick is void with no winner and no score, separate from the last-trick Joker clash rule.
+  if (trick[0].card.kind === 'joker') {
+    return {
+      winnerSeatIndex: null,
+      winnerTeam: null,
+      isVoid: true,
+      deadlock: true,
+      reason: 'joker-lead-deadlock',
+    };
+  }
+
   const jokerPlays = trick.filter((play) => play.card.kind === 'joker');
 
   if (isLastTrick && jokerPlays.length >= 2) {
@@ -346,6 +376,7 @@ export function determineTrickWinner(
       winnerSeatIndex: null,
       winnerTeam: null,
       isVoid: true,
+      deadlock: false,
       reason: 'last-trick-joker-clash',
     };
   }
@@ -356,6 +387,7 @@ export function determineTrickWinner(
       winnerSeatIndex: firstJoker.seatIndex,
       winnerTeam: getTeamForSeat(firstJoker.seatIndex),
       isVoid: false,
+      deadlock: false,
       reason: 'joker',
     };
   }
@@ -372,6 +404,7 @@ export function determineTrickWinner(
       winnerSeatIndex: bestTrump.seatIndex,
       winnerTeam: getTeamForSeat(bestTrump.seatIndex),
       isVoid: false,
+      deadlock: false,
       reason: 'trump',
     };
   }
@@ -383,6 +416,7 @@ export function determineTrickWinner(
     winnerSeatIndex: bestLed.seatIndex,
     winnerTeam: getTeamForSeat(bestLed.seatIndex),
     isVoid: false,
+    deadlock: false,
     reason: 'led-suit',
   };
 }

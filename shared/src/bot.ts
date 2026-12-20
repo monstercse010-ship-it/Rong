@@ -186,7 +186,9 @@ export interface BotPlayContext {
 }
 
 export function chooseBotCard(ctx: BotPlayContext): Card {
-  const legal = getLegalMoves(ctx.hand, ctx.currentTrick);
+  const totalTricks = getTotalTricksPerRound(ctx.mode);
+  const isLastTrick = ctx.trickNumber === totalTricks;
+  const legal = getLegalMoves(ctx.hand, ctx.currentTrick, isLastTrick);
   if (legal.length === 1) {
     return legal[0];
   }
@@ -201,8 +203,6 @@ export function chooseBotCard(ctx: BotPlayContext): Card {
   }
 
   const myTeam = getTeamForSeat(ctx.seatIndex);
-  const totalTricks = getTotalTricksPerRound(ctx.mode);
-  const isLastTrick = ctx.trickNumber === totalTricks;
   const opponentTeam = myTeam === 0 ? 1 : 0;
   const playedIds = new Set((ctx.playedCards ?? []).map((c) => c.id));
   const handIds = new Set(ctx.hand.map((c) => c.id));

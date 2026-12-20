@@ -65,7 +65,19 @@ describe('Server RoomManager unit tests', () => {
   });
 
   it('creates a room with 4-digit code, lets a player join, and errors on wrong code', () => {
-    const mgr = new RoomManager();
+    const weakHands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return suits.map((s, idx) => [
+        { id: `${s}-J`, kind: 'standard', suit: s, rank: 'J' } as Card,
+        ...(['3', '4', '5', '6', '7', '8', '9', '10', '2', '3', '4', '5'] as const).map((r, j) => ({
+          id: `${suits[(idx + j) % 4]}-${r}-w${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank: r,
+        })),
+      ]);
+    };
+    const mgr = new RoomManager({ dealHandsFn: weakHands });
     const host = createMockWs();
     const friend = createMockWs();
     const lost = createMockWs();
@@ -98,7 +110,19 @@ describe('Server RoomManager unit tests', () => {
   });
 
   it('allows only the host to add bots or start the match', () => {
-    const mgr = new RoomManager();
+    const weakHands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return suits.map((s, idx) => [
+        { id: `${s}-J`, kind: 'standard', suit: s, rank: 'J' } as Card,
+        ...(['3', '4', '5', '6', '7', '8', '9', '10', '2', '3', '4', '5'] as const).map((r, j) => ({
+          id: `${suits[(idx + j) % 4]}-${r}-w${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank: r,
+        })),
+      ]);
+    };
+    const mgr = new RoomManager({ dealHandsFn: weakHands });
     const host = createMockWs();
     const guest = createMockWs();
 
@@ -130,7 +154,19 @@ describe('Server RoomManager unit tests', () => {
   });
 
   it('rejects illegal card plays without mutating state and never leaks opponents hands', () => {
-    const mgr = new RoomManager();
+    const weakHands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return suits.map((s, idx) => [
+        { id: `${s}-J`, kind: 'standard', suit: s, rank: 'J' } as Card,
+        ...(['3', '4', '5', '6', '7', '8', '9', '10', '2', '3', '4', '5'] as const).map((r, j) => ({
+          id: `${suits[(idx + j) % 4]}-${r}-w${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank: r,
+        })),
+      ]);
+    };
+    const mgr = new RoomManager({ dealHandsFn: weakHands });
     const p0 = createMockWs();
     const p1 = createMockWs();
     const p2 = createMockWs();
@@ -185,7 +221,19 @@ describe('Server RoomManager unit tests', () => {
   });
 
   it('triggers server timeout functions (8s bid hold expiry, 15s trump most-held suit, 10s high-bot play)', () => {
-    const mgr = new RoomManager();
+    const weakHands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return suits.map((s, idx) => [
+        { id: `${s}-J`, kind: 'standard', suit: s, rank: 'J' } as Card,
+        ...(['3', '4', '5', '6', '7', '8', '9', '10', '2', '3', '4', '5'] as const).map((r, j) => ({
+          id: `${suits[(idx + j) % 4]}-${r}-w${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank: r,
+        })),
+      ]);
+    };
+    const mgr = new RoomManager({ dealHandsFn: weakHands });
     const p0 = createMockWs();
     const p1 = createMockWs();
     const p2 = createMockWs();
@@ -220,7 +268,19 @@ describe('Server RoomManager unit tests', () => {
   });
 
   it('closes bidding on holdUntil expiry, restarts hold on override, and orders equal first bids by arrival order', () => {
-    const mgr = new RoomManager();
+    const weakHands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return suits.map((s, idx) => [
+        { id: `${s}-J`, kind: 'standard', suit: s, rank: 'J' } as Card,
+        ...(['3', '4', '5', '6', '7', '8', '9', '10', '2', '3', '4', '5'] as const).map((r, j) => ({
+          id: `${suits[(idx + j) % 4]}-${r}-w${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank: r,
+        })),
+      ]);
+    };
+    const mgr = new RoomManager({ dealHandsFn: weakHands });
     const p0 = createMockWs();
     const p1 = createMockWs();
     const p2 = createMockWs();
@@ -273,7 +333,19 @@ describe('Server RoomManager unit tests', () => {
   });
 
   it('allows an overtaken player to raise above their own bid (5 -> 6 tie -> 7 lead)', () => {
-    const mgr = new RoomManager();
+    const weakHands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return suits.map((s, idx) => [
+        { id: `${s}-J`, kind: 'standard', suit: s, rank: 'J' } as Card,
+        ...(['3', '4', '5', '6', '7', '8', '9', '10', '2', '3', '4', '5'] as const).map((r, j) => ({
+          id: `${suits[(idx + j) % 4]}-${r}-w${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank: r,
+        })),
+      ]);
+    };
+    const mgr = new RoomManager({ dealHandsFn: weakHands });
     const p0 = createMockWs();
     const p1 = createMockWs();
     const p2 = createMockWs();
@@ -314,7 +386,19 @@ describe('Server RoomManager unit tests', () => {
   });
 
   it('restores current state on reconnect with roomCode and reconnectToken', () => {
-    const mgr = new RoomManager();
+    const weakHands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return suits.map((s, idx) => [
+        { id: `${s}-J`, kind: 'standard', suit: s, rank: 'J' } as Card,
+        ...(['3', '4', '5', '6', '7', '8', '9', '10', '2', '3', '4', '5'] as const).map((r, j) => ({
+          id: `${suits[(idx + j) % 4]}-${r}-w${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank: r,
+        })),
+      ]);
+    };
+    const mgr = new RoomManager({ dealHandsFn: weakHands });
     const host = createMockWs();
     const guest = createMockWs();
     const guestReconnected = createMockWs();
@@ -412,7 +496,19 @@ describe('Server RoomManager unit tests', () => {
   });
 
   it('allows setting preset or gallery data-URL avatars for self or bots (host only for others) and broadcasts to room', () => {
-    const mgr = new RoomManager();
+    const weakHands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return suits.map((s, idx) => [
+        { id: `${s}-J`, kind: 'standard', suit: s, rank: 'J' } as Card,
+        ...(['3', '4', '5', '6', '7', '8', '9', '10', '2', '3', '4', '5'] as const).map((r, j) => ({
+          id: `${suits[(idx + j) % 4]}-${r}-w${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank: r,
+        })),
+      ]);
+    };
+    const mgr = new RoomManager({ dealHandsFn: weakHands });
     const host = createMockWs();
     const guest = createMockWs();
 
@@ -688,7 +784,19 @@ describe('Server RoomManager unit tests', () => {
     expect(BOT_BID_FIRST_DELAY_MS).toBe(5_000);
     expect(BID_PHASE_MAX_MS).toBe(20_000);
 
-    const mgr = new RoomManager();
+    const weakHands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return suits.map((s, idx) => [
+        { id: `${s}-J`, kind: 'standard', suit: s, rank: 'J' } as Card,
+        ...(['3', '4', '5', '6', '7', '8', '9', '10', '2', '3', '4', '5'] as const).map((r, j) => ({
+          id: `${suits[(idx + j) % 4]}-${r}-w${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank: r,
+        })),
+      ]);
+    };
+    const mgr = new RoomManager({ dealHandsFn: weakHands });
     const host = createMockWs();
     const guest = createMockWs();
     mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 4 });
@@ -735,5 +843,97 @@ describe('Server RoomManager unit tests', () => {
     expect(host.lastState()!.phase).toBe('bidding');
     vi.advanceTimersByTime(550);
     expect(host.lastState()!.phase).toBe('trump_selection');
+  });
+
+  it('rejects a Joker lead when non-Joker exists, and broadcasts deadlock when Jokers-only leads', () => {
+    const joker1: Card = { id: 'joker-1', kind: 'joker', jokerIndex: 1 };
+    const joker2: Card = { id: 'joker-2', kind: 'joker', jokerIndex: 2 };
+    const mgr = new RoomManager({
+      trickPauseMs: 50,
+      dealHandsFn: () => [
+        // Seat 0: 1 Joker + 1 non-Joker (plus filler) -> first trick leads non-Joker, second trick leads Jokers-only?
+        // Actually give Seat 0 ONLY Jokers (Wait: number-only check ignores Jokers!) and Seat 1 mixed
+        [joker1, stdCard('spade', 'A')],
+        [joker2, stdCard('heart', 'A')],
+        [stdCard('club', 'A'), stdCard('diamond', 'A')],
+        [stdCard('spade', 'K'), stdCard('heart', 'K')],
+      ],
+    });
+    const players = [createMockWs(), createMockWs(), createMockWs(), createMockWs()];
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    const code = players[0].lastState()!.roomCode;
+    mgr.handleMessage(players[1].ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
+    mgr.handleMessage(players[2].ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
+    mgr.handleMessage(players[3].ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(players[0].ws, { type: 'start_match' });
+
+    mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
+    mgr.handleMessage(players[1].ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(players[2].ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(players[3].ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(players[0].ws, { type: 'select_trump', suit: 'spade' });
+
+    // Trick 1: P0 has joker-1 + spade-A -> trying to lead joker-1 is rejected
+    mgr.handleMessage(players[0].ws, { type: 'play_card', cardId: 'joker-1' });
+    expect(players[0].errors().at(-1)).toMatch(/not a legal play/i);
+
+    // P0 leads spade-A and wins Trick 1 (spade-A beats off-suits)
+    mgr.handleMessage(players[0].ws, { type: 'play_card', cardId: 'spade-A' });
+    mgr.handleMessage(players[1].ws, { type: 'play_card', cardId: 'heart-A' });
+    mgr.handleMessage(players[2].ws, { type: 'play_card', cardId: 'club-A' });
+    mgr.handleMessage(players[3].ws, { type: 'play_card', cardId: 'spade-K' });
+    vi.advanceTimersByTime(60);
+
+    // Trick 2: P0 now holds ONLY joker-1 -> Jokers-only lead is accepted and broadcasts deadlock
+    expect(players[0].lastState()!.myHand.map((c) => c.id)).toEqual(['joker-1']);
+    mgr.handleMessage(players[0].ws, { type: 'play_card', cardId: 'joker-1' });
+    mgr.handleMessage(players[1].ws, { type: 'play_card', cardId: 'joker-2' });
+    mgr.handleMessage(players[2].ws, { type: 'play_card', cardId: 'diamond-A' });
+    mgr.handleMessage(players[3].ws, { type: 'play_card', cardId: 'heart-K' });
+
+    const deadlockView = players[1].lastState()!;
+    expect(deadlockView.phase).toBe('trick_resolution');
+    expect(deadlockView.lastTrick?.deadlock).toBe(true);
+    expect(deadlockView.lastTrick?.isVoid).toBe(true);
+    expect(deadlockView.lastTrick?.winnerSeatIndex).toBeNull();
+    expect(deadlockView.statusMessage).toBe('Joker-only hand, lead void.');
+    expect(deadlockView.teamTricks).toEqual([1, 0]);
+  });
+
+  it('rejects a second Joker in a non-last trick without mutating state', () => {
+    const joker1: Card = { id: 'joker-1', kind: 'joker', label: 'Joker 1' };
+    const joker2: Card = { id: 'joker-2', kind: 'joker', label: 'Joker 2' };
+    const mgr = new RoomManager({
+      trickPauseMs: 50,
+      dealHandsFn: () => [
+        [stdCard('spade', 'A'), stdCard('heart', '2')],
+        [joker1, stdCard('club', '2')],
+        [joker2, stdCard('spade', '5')],
+        [stdCard('spade', 'K'), stdCard('diamond', '2')],
+      ],
+    });
+    const players = [createMockWs(), createMockWs(), createMockWs(), createMockWs()];
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    const code = players[0].lastState()!.roomCode;
+    mgr.handleMessage(players[1].ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
+    mgr.handleMessage(players[2].ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
+    mgr.handleMessage(players[3].ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(players[0].ws, { type: 'start_match' });
+
+    mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
+    mgr.handleMessage(players[1].ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(players[2].ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(players[3].ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(players[0].ws, { type: 'select_trump', suit: 'spade' });
+
+    // Trick 1 (non-last): P0 leads spade-A, P1 plays joker-1
+    mgr.handleMessage(players[0].ws, { type: 'play_card', cardId: 'spade-A' });
+    mgr.handleMessage(players[1].ws, { type: 'play_card', cardId: 'joker-1' });
+
+    const beforeInvalid = players[2].lastState()!;
+    mgr.handleMessage(players[2].ws, { type: 'play_card', cardId: 'joker-2' });
+    expect(players[2].errors().at(-1)).toMatch(/not a legal play/i);
+    expect(players[2].lastState()!.currentTrick).toHaveLength(beforeInvalid.currentTrick.length);
+    expect(players[2].lastState()!.currentTurnSeatIndex).toBe(2);
   });
 });

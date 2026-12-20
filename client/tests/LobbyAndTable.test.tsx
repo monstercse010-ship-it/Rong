@@ -2235,3 +2235,137 @@ describe('20s bidding phase countdown alongside 8s hold', () => {
     }
   });
 });
+
+describe('Joker lead dimming and deadlock notice UI', () => {
+  it('dims Jokers when leading with a non-Joker card, enables Joker when Jokers-only, and shows deadlock notice', () => {
+    const jokerCard: Card = { id: 'joker-1', kind: 'joker', label: 'Joker 1' };
+    const clubCard: Card = { id: 'club-5', kind: 'standard', suit: 'club', rank: '5' };
+
+    const mixedLeadRoom = makeBaseRoom({
+      phase: 'playing',
+      roundNumber: 1,
+      mySeatIndex: 0,
+      currentTurnSeatIndex: 0,
+      trumpSuit: 'spade',
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      currentTrick: [],
+      myHand: [jokerCard, clubCard],
+      legalCardIds: ['club-5'],
+    });
+
+    const { rerender } = render(
+      <TableScreen
+        room={mixedLeadRoom}
+        dealConfig={{ enabled: false }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    const jokerBtnMixed = screen.getByRole('button', { name: /Joker 1/i });
+    const clubBtnMixed = screen.getByRole('button', { name: /5 of Clubs/i });
+    expect(jokerBtnMixed).toBeDisabled();
+    expect(jokerBtnMixed).toHaveClass('is-disabled');
+    expect(clubBtnMixed).toBeEnabled();
+
+    // When hand is Jokers-only and leading, Joker is enabled (not dimmed)
+    rerender(
+      <TableScreen
+        room={{
+          ...mixedLeadRoom,
+          myHand: [jokerCard],
+          legalCardIds: ['joker-1'],
+        }}
+        dealConfig={{ enabled: false }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    const jokerBtnOnly = screen.getByRole('button', { name: /Joker 1/i });
+    expect(jokerBtnOnly).toBeEnabled();
+    expect(jokerBtnOnly).not.toHaveClass('is-disabled');
+
+    // When a deadlock trick resolves, the deadlock notice is shown
+    rerender(
+      <TableScreen
+        room={{
+          ...mixedLeadRoom,
+          phase: 'trick_resolution',
+          currentTurnSeatIndex: null,
+          lastTrick: {
+            trickNumber: 8,
+            cards: [{ seatIndex: 0, card: jokerCard }],
+            winnerSeatIndex: null,
+            winnerTeam: null,
+            isVoid: true,
+            deadlock: true,
+            reason: 'joker-lead-deadlock',
+          },
+          statusMessage: 'Joker-only hand, lead void.',
+        }}
+        dealConfig={{ enabled: false }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('deadlock-notice')).toHaveTextContent(
+      'Joker lead, no winner, no score',
+    );
+  });
+
+  it('dims Jokers when a Joker is already on the table in a non-last trick', () => {
+    const joker1: Card = { id: 'joker-1', kind: 'joker', label: 'Joker 1' };
+    const joker2: Card = { id: 'joker-2', kind: 'joker', label: 'Joker 2' };
+    const heart5: Card = { id: 'heart-5', kind: 'standard', suit: 'heart', rank: '5' };
+
+    const nonLastRoom = makeBaseRoom({
+      mode: 6,
+      totalTricks: 9,
+      trickNumber: 2,
+      phase: 'playing',
+      roundNumber: 1,
+      mySeatIndex: 0,
+      currentTurnSeatIndex: 0,
+      trumpSuit: 'spade',
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      currentTrick: [
+        { seatIndex: 4, card: { id: 'heart-A', kind: 'standard', suit: 'heart', rank: 'A' } },
+        { seatIndex: 5, card: joker1 },
+      ],
+      myHand: [joker2, heart5],
+    });
+
+    render(
+      <TableScreen
+        room={nonLastRoom}
+        dealConfig={{ enabled: false }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    const joker2Btn = screen.getByRole('button', { name: /Joker 2/i });
+    const heart5Btn = screen.getByRole('button', { name: /5 of Hearts/i });
+    expect(joker2Btn).toBeDisabled();
+    expect(joker2Btn).toHaveClass('is-disabled');
+    expect(heart5Btn).toBeEnabled();
+  });
+});

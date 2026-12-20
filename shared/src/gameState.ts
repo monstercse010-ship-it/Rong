@@ -625,7 +625,9 @@ export function applyPureCardPlay(
   }
 
   const hand = state.hands[seatIndex];
-  const legal = getLegalMoves(hand, state.currentTrick);
+  const totalTricks = getTotalTricksPerRound(state.mode);
+  const isLastTrick = state.trickNumber === totalTricks;
+  const legal = getLegalMoves(hand, state.currentTrick, isLastTrick);
   const chosen = legal.find((c) => c.id === cardId);
   if (!chosen) {
     throw new Error(`Card "${cardId}" is not a legal play.`);
@@ -647,8 +649,6 @@ export function applyPureCardPlay(
     };
   }
 
-  const totalTricks = getTotalTricksPerRound(state.mode);
-  const isLastTrick = state.trickNumber === totalTricks;
   const evalRes = determineTrickWinner(nextTrick, state.trumpSuit!, isLastTrick);
 
   const resolution: TrickResolution = {
@@ -657,6 +657,7 @@ export function applyPureCardPlay(
     winnerSeatIndex: evalRes.winnerSeatIndex,
     winnerTeam: evalRes.winnerTeam,
     isVoid: evalRes.isVoid,
+    deadlock: evalRes.deadlock,
     reason: evalRes.reason,
   };
 
@@ -667,6 +668,10 @@ export function applyPureCardPlay(
   const nextLastVoided = state.lastTrickVoided || evalRes.isVoid;
 
   if (state.trickNumber < totalTricks) {
+    // [ASSUMED] If a deadlock trick is not the last trick, the next trick is led by the next player in turn order.
+    const nextLeaderSeat = evalRes.deadlock
+      ? (nextTrick[0].seatIndex + 1) % state.mode
+      : (evalRes.winnerSeatIndex ?? state.highestBidderSeatIndex);
     return {
       ...state,
       hands: nextHands,
@@ -676,7 +681,7 @@ export function applyPureCardPlay(
       lastTrick: resolution,
       lastTrickVoided: nextLastVoided,
       teamTricks: nextTeamTricks,
-      currentTurnSeatIndex: evalRes.winnerSeatIndex ?? state.highestBidderSeatIndex,
+      currentTurnSeatIndex: nextLeaderSeat,
     };
   }
 

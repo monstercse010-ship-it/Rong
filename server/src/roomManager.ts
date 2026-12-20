@@ -973,7 +973,9 @@ export class RoomManager {
     room.phase = 'trick_resolution';
     room.turnDeadline = null;
 
-    if (res.isVoid) {
+    if (res.deadlock) {
+      room.statusMessage = 'Joker-only hand, lead void.';
+    } else if (res.isVoid) {
       room.statusMessage = 'Both Jokers clashed on the final trick! Trick is void.';
     } else {
       const winnerSeat = room.seats[res.winnerSeatIndex!];
@@ -1447,8 +1449,10 @@ export class RoomManager {
       room.phase === 'playing' &&
       match !== null &&
       match.currentTurnSeatIndex === viewerSeatIndex;
+    const totalTricks = getTotalTricksPerRound(room.mode);
+    const isLastTrick = match ? match.trickNumber === totalTricks : false;
     const legalCardIds = canPlay
-      ? getLegalMoves(myHand, match.currentTrick).map((c) => c.id)
+      ? getLegalMoves(myHand, match.currentTrick, isLastTrick).map((c) => c.id)
       : [];
 
     return {
