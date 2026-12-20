@@ -13,8 +13,10 @@ import type {
 export const VALID_BIDS = [5, 6, 7, 8, 9] as const;
 
 export const HOLD_MS = 8_000;
-/** [ASSUMED] Maximum total duration of the simultaneous bidding phase before non-submitters pass. */
-export const BID_PHASE_MAX_MS = 30_000;
+/** Maximum total duration of the simultaneous bidding phase before bidding closes. */
+export const BID_PHASE_MAX_MS = 20_000;
+/** [ASSUMED] Delay after bidding starts before bots may place their first bid. */
+export const BOT_BID_FIRST_DELAY_MS = 5_000;
 export const BID_TURN_MS = 10_000;
 export const TRUMP_SELECTION_MS = 15_000;
 export const PLAY_TURN_MS = 10_000;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   BID_PHASE_MAX_MS,
+  BOT_BID_FIRST_DELAY_MS,
   HOLD_MS,
   NUMBER_ONLY_DECISION_MS,
   NUMBER_ONLY_REDEAL_LIMIT,
@@ -614,20 +615,48 @@ describe('Pure round transitions: 8s hold bidding, raise relative to own bid, 30
     expect(state.holdUntil).toBeNull();
   });
 
-  it('closes bidding at the 30-second total phase cap (applyPureBidTimeout) and resolves highest bid', () => {
+  it('closes bidding at the 20-second total phase cap even if a hold is running, cuts off holds at 20s, and enforces 5s bot first-bid delay', () => {
+    expect(BOT_BID_FIRST_DELAY_MS).toBe(5_000);
+    expect(BID_PHASE_MAX_MS).toBe(20_000);
+
     let state = startPureRound(createPureMatchState(4), { nowMs: 1_000 });
     while (state.phase === 'number_only_check') {
       state = applyPureNumberOnlyTimeout(state, { nowMs: 1_000 });
     }
-    expect(state.bidPhaseDeadlineMs).toBe(31_000);
-    state = applyPureBid(state, 2, 5, { nowMs: 2_000 });
+    expect(state.biddingStartedAtMs).toBe(1_000);
+    expect(state.bidPhaseDeadlineMs).toBe(21_000);
 
-    state = applyPureBidTimeout(state, { nowMs: 31_000 });
-    expect(state.phase).toBe('trump_selection');
+    // Bot first bid before 5000ms is rejected
+    expect(() =>
+      applyPureBid(state, 1, 5, { nowMs: 5_999, isBot: true }),
+    ).toThrow(/wait 5000 ms/i);
+
+    // Human bid is accepted immediately during the 5s bot delay
+    state = applyPureBid(state, 0, 5, { nowMs: 1_200, isBot: false });
     expect(state.highestBid).toBe(5);
-    expect(state.highestBidderSeatIndex).toBe(2);
+    expect(state.holdUntil).toBe(9_200);
+
+    // Bot first bid at >= 5000ms (t = 6_000) is accepted; equal first bid does not restart holdUntil
+    state = applyPureBid(state, 1, 5, { nowMs: 6_000, isBot: true });
+    expect(state.holdUntil).toBe(9_200);
+
+    // Seat 2 overrides at t = 8_500 (inside 9_200 hold) -> holdUntil = 16_500
+    state = applyPureBid(state, 2, 6, { nowMs: 8_500 });
+    expect(state.holdUntil).toBe(16_500);
+
+    // Seat 3 overrides at t = 15_000 (15_000 + 8_000 = 23_000 > 21_000) -> holdUntil clamped to 21_000
+    state = applyPureBid(state, 3, 7, { nowMs: 15_000 });
+    expect(state.holdUntil).toBe(21_000);
+
+    // Any bid at t = 21_000 (cap expired) is rejected
+    expect(() => applyPureBid(state, 0, 8, { nowMs: 21_000 })).toThrow(/cap expired/i);
+
+    // Closing at 20s cap (applyPureBidTimeout) finalizes current highest bid (Seat 3, Bid 7)
+    state = applyPureBidTimeout(state, { nowMs: 21_000 });
+    expect(state.phase).toBe('trump_selection');
+    expect(state.highestBid).toBe(7);
+    expect(state.highestBidderSeatIndex).toBe(3);
     expect(state.holdUntil).toBeNull();
-    expect(state.bidHistory.filter((b) => b.bid === 'skip')).toHaveLength(3);
   });
 
   it('voids the round, preserves earlier scores, and redeals when all players pass', () => {
@@ -929,7 +958,7 @@ describe('Number-only hand check (2..10 only), 10s window, sequential seats, and
     const cancelled = applyPureNumberOnlyDecision(dealt, 2, 'cancel', { nowMs: 4_000 });
     expect(cancelled.phase).toBe('bidding');
     expect(cancelled.numberOnlySeatIndex).toBeNull();
-    expect(cancelled.bidPhaseDeadlineMs).toBe(4_000 + 30_000);
+    expect(cancelled.bidPhaseDeadlineMs).toBe(4_000 + BID_PHASE_MAX_MS);
 
     // Reject late decision after 10s deadline
     expect(() =>
@@ -939,7 +968,7 @@ describe('Number-only hand check (2..10 only), 10s window, sequential seats, and
     const timedOut = applyPureNumberOnlyTimeout(dealt, { nowMs: 11_000 });
     expect(timedOut.phase).toBe('bidding');
     expect(timedOut.numberOnlySeatIndex).toBeNull();
-    expect(timedOut.bidPhaseDeadlineMs).toBe(11_000 + 30_000);
+    expect(timedOut.bidPhaseDeadlineMs).toBe(11_000 + BID_PHASE_MAX_MS);
   });
 
   it('handles two number-only players sequentially in seat order', () => {

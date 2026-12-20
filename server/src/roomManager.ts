@@ -1,7 +1,8 @@
 import crypto from 'node:crypto';
 import type { WebSocket } from 'ws';
 import {
-  BID_PHASE_MAX_MS,
+  BID_PHASE_MAX_MS as SHARED_BID_PHASE_MAX_MS,
+  BOT_BID_FIRST_DELAY_MS as SHARED_BOT_BID_FIRST_DELAY_MS,
   HOLD_MS,
   NUMBER_ONLY_DECISION_MS,
   PLAY_TURN_MS,
@@ -83,6 +84,8 @@ export interface RoomManagerOptions {
   onMatchComplete?: (match: CompletedMatchInput) => void | Promise<void>;
   botDelayMs?: number;
   botBidDelayMs?: number;
+  botBidFirstDelayMs?: number;
+  bidPhaseMaxMs?: number;
   bidHoldMs?: number;
   numberOnlyDecisionMs?: number;
   trickPauseMs?: number;
@@ -98,6 +101,14 @@ function parseDelayEnv(raw: string | undefined, fallback: number): number {
 
 export const BOT_MOVE_DELAY_MS = parseDelayEnv(process.env.BOT_MOVE_DELAY_MS, 3500);
 export const BOT_BID_DELAY_MS = parseDelayEnv(process.env.BOT_BID_DELAY_MS, 1500);
+export const BOT_BID_FIRST_DELAY_MS = parseDelayEnv(
+  process.env.BOT_BID_FIRST_DELAY_MS,
+  SHARED_BOT_BID_FIRST_DELAY_MS,
+);
+export const BID_PHASE_MAX_MS = parseDelayEnv(
+  process.env.BID_PHASE_MAX_MS,
+  SHARED_BID_PHASE_MAX_MS,
+);
 export const BOT_BID_MIN_DELAY_MS = 1000;
 export const BOT_BID_MAX_DELAY_MS = 2000;
 export const BID_HOLD_MS = parseDelayEnv(process.env.BID_HOLD_MS, HOLD_MS);
@@ -111,6 +122,8 @@ export class RoomManager {
   private botDelayMs: number;
   private botBidDelayMs: number;
   private hasCustomBotBidDelay: boolean;
+  private botBidFirstDelayMs: number;
+  private bidPhaseMaxMs: number;
   private bidHoldMs: number;
   private numberOnlyDecisionMs: number;
   private trickPauseMs: number;
@@ -127,6 +140,9 @@ export class RoomManager {
     this.botBidDelayMs =
       options?.botBidDelayMs ??
       (options?.botDelayMs !== undefined ? options.botDelayMs : BOT_BID_DELAY_MS);
+    this.botBidFirstDelayMs =
+      options?.botBidFirstDelayMs ?? BOT_BID_FIRST_DELAY_MS;
+    this.bidPhaseMaxMs = options?.bidPhaseMaxMs ?? BID_PHASE_MAX_MS;
     this.bidHoldMs = options?.bidHoldMs ?? BID_HOLD_MS;
     this.numberOnlyDecisionMs =
       options?.numberOnlyDecisionMs ?? NUMBER_ONLY_DECISION_MS;
@@ -601,6 +617,7 @@ export class RoomManager {
     const initialMatch = createPureMatchState(room.mode, [0, 0], {
       nowMs: Date.now(),
       decisionMs: this.numberOnlyDecisionMs,
+      bidPhaseMaxMs: this.bidPhaseMaxMs,
       hands: this.dealHandsFn?.(room.mode),
     });
     room.match = initialMatch;
@@ -651,6 +668,7 @@ export class RoomManager {
     room.match = startPureRound(room.match, {
       nowMs: Date.now(),
       decisionMs: this.numberOnlyDecisionMs,
+      bidPhaseMaxMs: this.bidPhaseMaxMs,
       hands: this.dealHandsFn?.(room.mode),
     });
     room.phase = room.match.phase;
@@ -692,6 +710,7 @@ export class RoomManager {
         {
           nowMs: Date.now(),
           decisionMs: this.numberOnlyDecisionMs,
+          bidPhaseMaxMs: this.bidPhaseMaxMs,
           nextHands:
             decision === 'dismiss' ? this.dealHandsFn?.(room.mode) : undefined,
         },
@@ -1053,6 +1072,7 @@ export class RoomManager {
         const next = applyPureNumberOnlyTimeout(room.match, {
           nowMs: Date.now(),
           decisionMs: this.numberOnlyDecisionMs,
+          bidPhaseMaxMs: this.bidPhaseMaxMs,
         });
         this.afterNumberOnlyState(room, next, 'timeout');
       }, waitMs);
@@ -1061,7 +1081,7 @@ export class RoomManager {
 
     if (match.phase === 'bidding') {
       const phaseDeadline =
-        match.bidPhaseDeadlineMs ?? Date.now() + BID_PHASE_MAX_MS;
+        match.bidPhaseDeadlineMs ?? Date.now() + this.bidPhaseMaxMs;
       room.turnDeadline =
         match.holdUntil != null
           ? {
@@ -1074,7 +1094,7 @@ export class RoomManager {
               seatIndex: -1,
               phase: 'bidding',
               expiresAtMs: phaseDeadline,
-              durationMs: BID_PHASE_MAX_MS,
+              durationMs: this.bidPhaseMaxMs,
             };
 
       const capDelayMs = Math.max(0, phaseDeadline - Date.now());
@@ -1082,10 +1102,7 @@ export class RoomManager {
         if (!room.match || room.phase !== 'bidding') {
           return;
         }
-        // If no hold is running at the 30s cap, finalize non-submitters as Pass and resolve highest bid.
-        if (room.match.holdUntil != null) {
-          return;
-        }
+        // When the 20s bidding cap expires, close bidding and resolve the current highest bid (even if a hold is running).
         const prevRedeal = room.match.redealCount;
         const next = applyPureBidTimeout(room.match, { nowMs: Date.now() });
         this.afterBidState(room, next, null, 'skip', true, prevRedeal, null);
@@ -1205,11 +1222,22 @@ export class RoomManager {
         continue;
       }
 
-      const delayMs = this.hasCustomBotBidDelay
-        ? Math.max(5, this.botBidDelayMs + botOrdinal * Math.min(this.botBidDelayMs, 20))
-        : BOT_BID_MIN_DELAY_MS +
-          Math.min(800, botOrdinal * 160) +
-          Math.floor(Math.random() * 200);
+      const minReadyAt =
+        (match.biddingStartedAtMs ?? Date.now()) + this.botBidFirstDelayMs;
+      const remainingFirstWaitMs = Math.max(0, minReadyAt - Date.now());
+
+      const delayMs =
+        prevSub === null
+          ? remainingFirstWaitMs + Math.floor(Math.random() * 501)
+          : this.hasCustomBotBidDelay
+            ? Math.max(
+                5,
+                this.botBidDelayMs +
+                  botOrdinal * Math.min(this.botBidDelayMs, 20),
+              )
+            : BOT_BID_MIN_DELAY_MS +
+              Math.min(800, botOrdinal * 160) +
+              Math.floor(Math.random() * 200);
       botOrdinal += 1;
 
       const timer = setTimeout(() => {
@@ -1217,6 +1245,58 @@ export class RoomManager {
         this.executeBotBid(room, seatIndex);
       }, delayMs);
       room.botTimers.set(seatIndex, timer);
+    }
+  }
+
+  tryBotBid(
+    roomCode: string,
+    seatIndex: number,
+  ): { ok: boolean; error?: string } {
+    const room = this.rooms.get(roomCode);
+    if (!room || !room.match || room.phase !== 'bidding') {
+      return { ok: false, error: 'Bidding phase has closed.' };
+    }
+    const seat = room.seats[seatIndex];
+    if (!seat || seat.kind !== 'bot') {
+      return { ok: false, error: 'Seat is not a bot.' };
+    }
+    const difficulty: BotDifficulty = seat.botDifficulty ?? 'medium';
+    const hand = room.match.hands[seatIndex];
+    const botBid = chooseBotBid(
+      hand,
+      room.match.highestBid,
+      room.mode,
+      difficulty,
+    );
+    const prevRedeal = room.match.redealCount;
+    const prevHold = room.match.holdUntil ?? null;
+    try {
+      const next = applyPureBid(
+        room.match,
+        seatIndex,
+        botBid === 'skip' ? 'pass' : botBid,
+        {
+          nowMs: Date.now(),
+          holdMs: this.bidHoldMs,
+          isBot: true,
+          botFirstDelayMs: this.botBidFirstDelayMs,
+        },
+      );
+      this.afterBidState(
+        room,
+        next,
+        seatIndex,
+        botBid,
+        false,
+        prevRedeal,
+        prevHold,
+      );
+      return { ok: true };
+    } catch (err) {
+      return {
+        ok: false,
+        error: err instanceof Error ? err.message : 'Bot bid rejected.',
+      };
     }
   }
 
@@ -1250,7 +1330,12 @@ export class RoomManager {
         match,
         seatIndex,
         botBid === 'skip' ? 'pass' : botBid,
-        { nowMs: Date.now(), holdMs: this.bidHoldMs },
+        {
+          nowMs: Date.now(),
+          holdMs: this.bidHoldMs,
+          isBot: true,
+          botFirstDelayMs: this.botBidFirstDelayMs,
+        },
       );
       this.afterBidState(room, next, seatIndex, botBid, false, prevRedeal, prevHold);
     } catch {
@@ -1386,6 +1471,7 @@ export class RoomManager {
       numberOnlySeatIndex: match?.numberOnlySeatIndex ?? null,
       numberOnlyRedealCount: match?.numberOnlyRedealCount ?? 0,
       holdUntil: match?.holdUntil ?? null,
+      bidPhaseDeadlineMs: match?.bidPhaseDeadlineMs ?? null,
       highestBid: match?.highestBid ?? null,
       highestBidderSeatIndex: match?.highestBidderSeatIndex ?? null,
       bidHistory: match ? [...match.bidHistory] : [],

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
+  BID_PHASE_MAX_MS,
   HOLD_MS,
   SUITS,
   countSeatsSubmitted,
@@ -195,6 +196,7 @@ function formatStatusLine(
   room: RoomView,
   mySeatIndex: number,
   secondsLeft: number,
+  phaseSecondsLeft: number | null,
 ): string {
   const activeIdx = room.currentTurnSeatIndex;
   const activeSeat = activeIdx !== null ? room.seats[activeIdx] : undefined;
@@ -226,25 +228,28 @@ function formatStatusLine(
       room.highestBid !== null &&
       (room.holdUntil != null || room.turnDeadline?.durationMs === HOLD_MS);
 
+    const phaseSuffix =
+      phaseSecondsLeft !== null ? ` · Bidding closes in ${phaseSecondsLeft} s` : '';
+
     if (holdActive && room.highestBid !== null) {
       if (myBid?.bid === 'skip') {
-        return `You passed · Bid ${room.highestBid} held (${secondsLeft}s)`;
+        return `You passed · Bid ${room.highestBid} held (${secondsLeft}s)${phaseSuffix}`;
       }
       if (room.highestBidderSeatIndex === mySeatIndex) {
-        return `Your Bid ${room.highestBid} held — waiting (${secondsLeft}s)`;
+        return `Your Bid ${room.highestBid} held — waiting (${secondsLeft}s)${phaseSuffix}`;
       }
-      return `Bid ${room.highestBid} held. Override or wait ${secondsLeft}s`;
+      return `Bid ${room.highestBid} held. Override or wait ${secondsLeft}s${phaseSuffix}`;
     }
 
     if (myBid?.bid === 'skip') {
-      return `You passed · ${countLabel}`;
+      return `You passed · ${countLabel}${phaseSuffix}`;
     }
     if (myBid && typeof myBid.bid === 'number') {
       return room.highestBidderSeatIndex === mySeatIndex
-        ? `Your bid (${myBid.bid}) leads · ${countLabel}`
-        : `You bid ${myBid.bid} · ${countLabel}`;
+        ? `Your bid (${myBid.bid}) leads · ${countLabel}${phaseSuffix}`
+        : `You bid ${myBid.bid} · ${countLabel}${phaseSuffix}`;
     }
-    return `${countLabel} — choose 5 to 9 or Pass`;
+    return `${countLabel} — choose 5 to 9 or Pass${phaseSuffix}`;
   }
   if (room.phase === 'trump_selection' && activeSeat) {
     return activeIdx === mySeatIndex
@@ -386,6 +391,21 @@ export function TableScreen({
         }
       : room.turnDeadline;
   const { secondsLeft, pct } = useCountdown(activeDeadline);
+  const phaseDeadline: TurnDeadline | null =
+    room.phase === 'bidding'
+      ? room.bidPhaseDeadlineMs != null
+        ? {
+            seatIndex: -1,
+            phase: 'bidding',
+            expiresAtMs: room.bidPhaseDeadlineMs,
+            durationMs: BID_PHASE_MAX_MS,
+          }
+        : room.turnDeadline?.phase === 'bidding' && room.holdUntil == null
+          ? room.turnDeadline
+          : null
+      : null;
+  const { secondsLeft: rawPhaseSecondsLeft } = useCountdown(phaseDeadline);
+  const phaseSecondsLeft = phaseDeadline !== null ? rawPhaseSecondsLeft : null;
 
   const resolvedDealConfig: DealAnimationConfig = {
     cardIntervalMs: dealConfig?.cardIntervalMs ?? DEFAULT_DEAL_CONFIG.cardIntervalMs,
@@ -752,7 +772,7 @@ export function TableScreen({
 
   const statusLineText = isDealing
     ? `Dealing cards... (${Math.min(effectiveSettled, totalDeckCards)}/${totalDeckCards})`
-    : formatStatusLine(room, mySeatIndex, secondsLeft);
+    : formatStatusLine(room, mySeatIndex, secondsLeft, phaseSecondsLeft);
 
   const radius = 21;
   const circumference = 2 * Math.PI * radius;
@@ -1302,6 +1322,7 @@ export function TableScreen({
           {!isDealing &&
           !isHoldActive &&
           room.phase !== 'number_only_check' &&
+          room.phase !== 'bidding' &&
           (isMyTurn || canBidNow) &&
           activeDeadline
             ? ` (${secondsLeft}s)`

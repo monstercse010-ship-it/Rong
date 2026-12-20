@@ -2,6 +2,7 @@ import { dealHands } from './deck.js';
 import { chooseBotCard, chooseBotTrump } from './bot.js';
 import {
   BID_PHASE_MAX_MS,
+  BOT_BID_FIRST_DELAY_MS,
   HOLD_MS,
   NUMBER_ONLY_DECISION_MS,
   NUMBER_ONLY_REDEAL_LIMIT,
@@ -54,7 +55,9 @@ export interface PureMatchState {
   numberOnlyRedealCount?: number;
   /** Epoch ms deadline for the 8-second highest-bid confirmation hold (null until first bid). */
   holdUntil?: number | null;
-  /** Epoch ms maximum cap for the bidding phase (BID_PHASE_MAX_MS = 30s). */
+  /** Epoch ms when the bidding phase opened (used to enforce BOT_BID_FIRST_DELAY_MS). */
+  biddingStartedAtMs?: number | null;
+  /** Epoch ms maximum cap for the bidding phase (BID_PHASE_MAX_MS = 20s). */
   bidPhaseDeadlineMs?: number | null;
   highestBid: number | null;
   highestBidderSeatIndex: number | null;
@@ -89,6 +92,7 @@ export function createPureMatchState(
     numberOnlyDeadlineMs: null,
     numberOnlyRedealCount: 0,
     holdUntil: null,
+    biddingStartedAtMs: null,
     bidPhaseDeadlineMs: null,
     highestBid: null,
     highestBidderSeatIndex: null,
@@ -118,6 +122,7 @@ export interface StartRoundOptions {
   rng?: () => number;
   nowMs?: number;
   decisionMs?: number;
+  bidPhaseMaxMs?: number;
   hands?: Card[][];
   preserveRoundAndDealer?: boolean;
   numberOnlyRedealCount?: number;
@@ -132,6 +137,7 @@ export function startPureRound(
   const rng = opts.rng ?? Math.random;
   const nowMs = opts.nowMs ?? Date.now();
   const decisionMs = opts.decisionMs ?? NUMBER_ONLY_DECISION_MS;
+  const bidPhaseMaxMs = opts.bidPhaseMaxMs ?? BID_PHASE_MAX_MS;
 
   const preserveRoundAndDealer = opts.preserveRoundAndDealer ?? false;
   const nextDealer = preserveRoundAndDealer
@@ -165,7 +171,8 @@ export function startPureRound(
     numberOnlyDeadlineMs: inNumberOnlyCheck ? nowMs + decisionMs : null,
     numberOnlyRedealCount,
     holdUntil: null,
-    bidPhaseDeadlineMs: inNumberOnlyCheck ? null : nowMs + BID_PHASE_MAX_MS,
+    biddingStartedAtMs: inNumberOnlyCheck ? null : nowMs,
+    bidPhaseDeadlineMs: inNumberOnlyCheck ? null : nowMs + bidPhaseMaxMs,
     highestBid: null,
     highestBidderSeatIndex: null,
     bidHistory: [],
@@ -189,6 +196,7 @@ export interface NumberOnlyDecisionOptions {
   rng?: () => number;
   nowMs?: number;
   decisionMs?: number;
+  bidPhaseMaxMs?: number;
   nextHands?: Card[][];
 }
 
@@ -197,6 +205,7 @@ function advanceNumberOnlyWindowOrStartBidding(
   completedSeatIndex: number,
   nowMs: number,
   decisionMs: number,
+  bidPhaseMaxMs: number,
 ): PureMatchState {
   const nextSeat = findFirstNumberOnlySeat(state.hands, completedSeatIndex + 1);
   if (nextSeat !== null) {
@@ -206,6 +215,7 @@ function advanceNumberOnlyWindowOrStartBidding(
       currentTurnSeatIndex: nextSeat,
       numberOnlySeatIndex: nextSeat,
       numberOnlyDeadlineMs: nowMs + decisionMs,
+      biddingStartedAtMs: null,
       bidPhaseDeadlineMs: null,
     };
   }
@@ -215,7 +225,8 @@ function advanceNumberOnlyWindowOrStartBidding(
     currentTurnSeatIndex: null,
     numberOnlySeatIndex: null,
     numberOnlyDeadlineMs: null,
-    bidPhaseDeadlineMs: nowMs + BID_PHASE_MAX_MS,
+    biddingStartedAtMs: nowMs,
+    bidPhaseDeadlineMs: nowMs + bidPhaseMaxMs,
   };
 }
 
@@ -235,6 +246,7 @@ export function applyPureNumberOnlyDecision(
   const rng = options.rng ?? Math.random;
   const nowMs = options.nowMs ?? Date.now();
   const decisionMs = options.decisionMs ?? NUMBER_ONLY_DECISION_MS;
+  const bidPhaseMaxMs = options.bidPhaseMaxMs ?? BID_PHASE_MAX_MS;
 
   if (state.numberOnlyDeadlineMs != null && nowMs >= state.numberOnlyDeadlineMs) {
     throw new Error('Number-only decision window has expired.');
@@ -246,6 +258,7 @@ export function applyPureNumberOnlyDecision(
       seatIndex,
       nowMs,
       decisionMs,
+      bidPhaseMaxMs,
     );
   }
 
@@ -291,11 +304,13 @@ export function applyPureNumberOnlyTimeout(
   }
   const nowMs = options.nowMs ?? Date.now();
   const decisionMs = options.decisionMs ?? NUMBER_ONLY_DECISION_MS;
+  const bidPhaseMaxMs = options.bidPhaseMaxMs ?? BID_PHASE_MAX_MS;
   return advanceNumberOnlyWindowOrStartBidding(
     state,
     state.numberOnlySeatIndex,
     nowMs,
     decisionMs,
+    bidPhaseMaxMs,
   );
 }
 
@@ -304,6 +319,8 @@ export interface ApplyPureBidOptions {
   nowMs?: number;
   submittedAtMs?: number;
   holdMs?: number;
+  isBot?: boolean;
+  botFirstDelayMs?: number;
 }
 
 function finalizeBiddingPhase(
@@ -348,6 +365,7 @@ function finalizeBiddingPhase(
     ...state,
     phase: 'trump_selection',
     holdUntil: null,
+    biddingStartedAtMs: null,
     bidPhaseDeadlineMs: null,
     highestBid,
     highestBidderSeatIndex,
@@ -382,16 +400,18 @@ export function applyPureBid(
     typeof rngOrOptions === 'function'
       ? HOLD_MS
       : (rngOrOptions.holdMs ?? HOLD_MS);
+  const isBot =
+    typeof rngOrOptions === 'function' ? false : Boolean(rngOrOptions.isBot);
+  const botFirstDelayMs =
+    typeof rngOrOptions === 'function'
+      ? BOT_BID_FIRST_DELAY_MS
+      : (rngOrOptions.botFirstDelayMs ?? BOT_BID_FIRST_DELAY_MS);
 
+  if (state.bidPhaseDeadlineMs != null && nowMs >= state.bidPhaseDeadlineMs) {
+    throw new Error('Bidding phase time cap expired.');
+  }
   if (state.holdUntil != null && nowMs >= state.holdUntil) {
     throw new Error('Hold expired; bidding is closed.');
-  }
-  if (
-    state.bidPhaseDeadlineMs != null &&
-    state.holdUntil == null &&
-    nowMs >= state.bidPhaseDeadlineMs
-  ) {
-    throw new Error('Bidding phase time cap expired.');
   }
 
   const nextPlayerBids = derivePlayerBids(
@@ -402,6 +422,16 @@ export function applyPureBid(
   const seatBidState = nextPlayerBids[seatIndex];
   if (seatBidState.hasPassed) {
     throw new Error('Player has already passed and cannot bid again.');
+  }
+  if (
+    isBot &&
+    seatBidState.ownBid === 0 &&
+    state.biddingStartedAtMs != null &&
+    nowMs < state.biddingStartedAtMs + botFirstDelayMs
+  ) {
+    throw new Error(
+      `Bot must wait ${botFirstDelayMs} ms before placing its first bid.`,
+    );
   }
 
   if (bid !== 'pass') {
@@ -443,6 +473,7 @@ export function applyPureBid(
   }
 
   // (Confirmed) Only a strictly higher bid restarts the 8s hold; ties and in-between raises do NOT restart holdUntil.
+  // If a hold would extend past the 20s bidding phase cap, clamp it at bidPhaseDeadlineMs.
   let nextHoldUntil: number | null = state.holdUntil ?? null;
   if (highestBid === null) {
     nextHoldUntil = null;
@@ -450,7 +481,11 @@ export function applyPureBid(
     bid !== 'pass' &&
     (state.highestBid === null || bid > state.highestBid)
   ) {
-    nextHoldUntil = nowMs + holdMs;
+    const rawHoldUntil = nowMs + holdMs;
+    nextHoldUntil =
+      state.bidPhaseDeadlineMs != null
+        ? Math.min(rawHoldUntil, state.bidPhaseDeadlineMs)
+        : rawHoldUntil;
   }
 
   return {

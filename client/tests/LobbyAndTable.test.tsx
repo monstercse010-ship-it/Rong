@@ -2118,7 +2118,8 @@ describe('Number-only hand decision dialog and status line', () => {
         'Waiting for Tuli to decide on a new deal (9 s)',
       );
 
-      // After Cancel moves to bidding, bidding controls appear
+      // After Cancel moves to bidding, bidding controls appear and 20s phase countdown shows
+      const biddingStart = Date.now();
       rerender(
         <TableScreen
           room={{
@@ -2127,11 +2128,12 @@ describe('Number-only hand decision dialog and status line', () => {
             phase: 'bidding',
             numberOnlySeatIndex: null,
             currentTurnSeatIndex: null,
+            bidPhaseDeadlineMs: biddingStart + 20_000,
             turnDeadline: {
               seatIndex: -1,
               phase: 'bidding',
-              expiresAtMs: Date.now() + 30_000,
-              durationMs: 30_000,
+              expiresAtMs: biddingStart + 20_000,
+              durationMs: 20_000,
             },
           }}
           dealConfig={{ enabled: false }}
@@ -2146,6 +2148,88 @@ describe('Number-only hand decision dialog and status line', () => {
       );
       expect(screen.queryByRole('dialog')).toBeNull();
       expect(screen.getByRole('region', { name: 'Bidding controls' })).toBeInTheDocument();
+      expect(screen.getByTestId('table-status-line')).toHaveTextContent(
+        'Bidding closes in 20 s',
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('20s bidding phase countdown alongside 8s hold', () => {
+  it('starts the bidding countdown at 20 s and keeps showing Bidding closes in N s alongside the 8s hold', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-20T22:40:00Z'));
+      const startMs = Date.now();
+      const baseBidding = makeBaseRoom({
+        phase: 'bidding',
+        roundNumber: 1,
+        mySeatIndex: 0,
+        currentTurnSeatIndex: null,
+        bidPhaseDeadlineMs: startMs + 20_000,
+        turnDeadline: {
+          seatIndex: -1,
+          phase: 'bidding',
+          expiresAtMs: startMs + 20_000,
+          durationMs: 20_000,
+        },
+      });
+
+      const { rerender } = render(
+        <TableScreen
+          room={baseBidding}
+          dealConfig={{ enabled: false }}
+          onPlaceBid={vi.fn()}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId('table-status-line')).toHaveTextContent(
+        'Bidding closes in 20 s',
+      );
+
+      act(() => {
+        vi.advanceTimersByTime(5_000);
+      });
+      expect(screen.getByTestId('table-status-line')).toHaveTextContent(
+        'Bidding closes in 15 s',
+      );
+
+      // Hold starts at t=+5s while phase cap still has 15 s left
+      rerender(
+        <TableScreen
+          room={{
+            ...baseBidding,
+            highestBid: 6,
+            highestBidderSeatIndex: 1,
+            holdUntil: Date.now() + 8_000,
+            bidHistory: [{ seatIndex: 1, bid: 6, submissionOrder: 0 }],
+            turnDeadline: {
+              seatIndex: 1,
+              phase: 'bidding',
+              expiresAtMs: Date.now() + 8_000,
+              durationMs: 8_000,
+            },
+          }}
+          dealConfig={{ enabled: false }}
+          onPlaceBid={vi.fn()}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId('table-status-line')).toHaveTextContent(
+        'Bid 6 held. Override or wait 8s · Bidding closes in 15 s',
+      );
     } finally {
       vi.useRealTimers();
     }

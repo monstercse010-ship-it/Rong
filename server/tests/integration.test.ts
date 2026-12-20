@@ -80,6 +80,7 @@ describe('WebSocket end-to-end integration tests', () => {
       trickPauseMs,
       redealPauseMs: 15,
       bidHoldMs: 50,
+      botBidFirstDelayMs: 20,
       numberOnlyDecisionMs: 40,
     });
     const wss = new WebSocketServer({ server, path: '/ws' });

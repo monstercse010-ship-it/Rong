@@ -137,6 +137,8 @@ export interface RoomView {
   numberOnlyRedealCount?: number;
   /** Server epoch ms when the current 8s highest-bid hold expires (null if no bid held yet). */
   holdUntil?: number | null;
+  /** Server epoch ms when the overall 20s bidding phase cap expires (null outside bidding). */
+  bidPhaseDeadlineMs?: number | null;
   highestBid: number | null;
   highestBidderSeatIndex: number | null;
   bidHistory: BidAction[];

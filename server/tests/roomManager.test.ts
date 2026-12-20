@@ -2,7 +2,9 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import type { WebSocket } from 'ws';
 import { NUMBER_ONLY_DECISION_MS, RANK_VALUES, chooseBotTrump, getLegalMoves, roundOutcomeDecided, type Card, type RoomView, type ServerMessage } from '@rong/shared';
 import {
+  BID_PHASE_MAX_MS,
   BOT_BID_DELAY_MS,
+  BOT_BID_FIRST_DELAY_MS,
   BOT_MOVE_DELAY_MS,
   RoomManager,
   TRICK_PAUSE_MS,
@@ -680,5 +682,58 @@ describe('Server RoomManager unit tests', () => {
     // Calling number_only_decision once window expired / bidding started is rejected
     mgr.handleMessage(guest.ws, { type: 'number_only_decision', decision: 'dismiss' });
     expect(guest.errors().at(-1)).toMatch(/not currently in a number-only/i);
+  });
+
+  it('rejects a bot first bid before 5 seconds, lets humans bid immediately, and closes bidding at 20 seconds even during a hold', () => {
+    expect(BOT_BID_FIRST_DELAY_MS).toBe(5_000);
+    expect(BID_PHASE_MAX_MS).toBe(20_000);
+
+    const mgr = new RoomManager();
+    const host = createMockWs();
+    const guest = createMockWs();
+    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 4 });
+    const code = host.lastState()!.roomCode;
+    mgr.handleMessage(guest.ws, { type: 'join_room', roomCode: code, playerName: 'Guest' });
+    mgr.handleMessage(host.ws, { type: 'fill_bots', botDifficulty: 'easy' });
+    mgr.handleMessage(host.ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, [host, guest]);
+
+    expect(host.lastState()!.phase).toBe('bidding');
+    expect(host.lastState()!.bidPhaseDeadlineMs).toBeTruthy();
+
+    // Bot first bid before 5s is rejected
+    const earlyBot = mgr.tryBotBid(code, 2);
+    expect(earlyBot.ok).toBe(false);
+    expect(earlyBot.error).toMatch(/wait 5000 ms/i);
+
+    // Human can bid immediately during the 5s bot wait (t = 4_000 -> holdUntil = 12_000)
+    vi.advanceTimersByTime(4_000);
+    mgr.handleMessage(host.ws, { type: 'place_bid', bid: 5 });
+    expect(host.lastState()!.highestBid).toBe(5);
+    expect(host.lastState()!.highestBidderSeatIndex).toBe(0);
+
+    // Advance to t = 5_000ms -> bots may now place their first bid
+    vi.advanceTimersByTime(1_000);
+    const after5s = mgr.tryBotBid(code, 2);
+    expect(after5s.ok).toBe(true);
+
+    // Advance to t = 11_000ms -> guest overrides to 6 (holdUntil = 19_000ms)
+    vi.advanceTimersByTime(6_000);
+    if (host.lastState()!.phase === 'bidding') {
+      mgr.handleMessage(guest.ws, { type: 'place_bid', bid: 6 });
+    }
+
+    // Advance to t = 16_000ms -> host overrides to 7 (8s hold would be 24_000ms, clamped to 20_000ms cap)
+    vi.advanceTimersByTime(5_000);
+    if (host.lastState()!.phase === 'bidding') {
+      mgr.handleMessage(host.ws, { type: 'place_bid', bid: 7 });
+      expect(host.lastState()!.holdUntil).toBe(host.lastState()!.bidPhaseDeadlineMs);
+    }
+
+    // At t = 19_500ms, bidding is still open; at t = 20_050ms, 20s cap closes bidding to trump_selection
+    vi.advanceTimersByTime(3_500);
+    expect(host.lastState()!.phase).toBe('bidding');
+    vi.advanceTimersByTime(550);
+    expect(host.lastState()!.phase).toBe('trump_selection');
   });
 });
