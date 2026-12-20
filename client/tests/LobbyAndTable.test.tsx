@@ -466,10 +466,46 @@ describe('buildWebSocketUrl and reconnect backoff', () => {
   });
 });
 
-describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () => {
-  const originalMatchMedia = window.matchMedia;
-  const originalInnerWidth = window.innerWidth;
+const originalMatchMedia = window.matchMedia;
+const originalInnerWidth = window.innerWidth;
 
+function setMockViewport(viewportWidth: number, pointerCoarse = false) {
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    writable: true,
+    value: viewportWidth,
+  });
+  window.matchMedia = vi.fn().mockImplementation((query: string) => {
+    const matchesWidth768 = viewportWidth <= 768;
+    const matchesCoarse1024 = pointerCoarse && viewportWidth <= 1024;
+    let matches = false;
+    if (query.includes('max-width: 768px') && query.includes('pointer: coarse')) {
+      matches = matchesWidth768 || matchesCoarse1024;
+    } else if (query.includes('max-width: 768px')) {
+      matches = matchesWidth768;
+    } else if (query.includes('pointer: coarse')) {
+      matches = pointerCoarse;
+    } else if (query.includes('max-width: 1024px')) {
+      matches = viewportWidth <= 1024;
+    }
+    return {
+      matches,
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    };
+  });
+}
+
+function mockMobileMatchMedia(viewportWidth = 390) {
+  setMockViewport(viewportWidth, false);
+}
+
+describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () => {
   afterEach(() => {
     window.matchMedia = originalMatchMedia;
     Object.defineProperty(window, 'innerWidth', {
@@ -478,42 +514,6 @@ describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () =>
       value: originalInnerWidth,
     });
   });
-
-  function setMockViewport(viewportWidth: number, pointerCoarse = false) {
-    Object.defineProperty(window, 'innerWidth', {
-      configurable: true,
-      writable: true,
-      value: viewportWidth,
-    });
-    window.matchMedia = vi.fn().mockImplementation((query: string) => {
-      const matchesWidth768 = viewportWidth <= 768;
-      const matchesCoarse1024 = pointerCoarse && viewportWidth <= 1024;
-      let matches = false;
-      if (query.includes('max-width: 768px') && query.includes('pointer: coarse')) {
-        matches = matchesWidth768 || matchesCoarse1024;
-      } else if (query.includes('max-width: 768px')) {
-        matches = matchesWidth768;
-      } else if (query.includes('pointer: coarse')) {
-        matches = pointerCoarse;
-      } else if (query.includes('max-width: 1024px')) {
-        matches = viewportWidth <= 1024;
-      }
-      return {
-        matches,
-        media: query,
-        onchange: null,
-        addEventListener: vi.fn(),
-        removeEventListener: vi.fn(),
-        addListener: vi.fn(),
-        removeListener: vi.fn(),
-        dispatchEvent: vi.fn(),
-      };
-    });
-  }
-
-  function mockMobileMatchMedia(viewportWidth = 390) {
-    setMockViewport(viewportWidth, false);
-  }
 
   it('renders 6 clockwise seats (1,3,5 green and 2,4,6 orange), active turn ring, bidder badge, played cards facing owner seats with last-card highlight, tap-a-card play, and 21 score target without poker terms', () => {
     mockMobileMatchMedia(390);
@@ -1431,5 +1431,145 @@ describe('Player Avatar Picker (14 Presets + Gallery Photo Upload)', () => {
       expect.stringMatching(/^data:image\//),
       0,
     );
+  });
+});
+
+describe('Mobile Bigger Cards & Simultaneous Bidding UI', () => {
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      writable: true,
+      value: originalInnerWidth,
+    });
+  });
+
+  it('uses >= 64px wide hand cards with clamp() on 390px mobile and enlarges center played cards by ~20%', () => {
+    mockMobileMatchMedia(390);
+    const room = makeBaseRoom({
+      phase: 'playing',
+      roundNumber: 1,
+      currentTurnSeatIndex: 0,
+      trumpSuit: 'heart',
+      highestBid: 6,
+      highestBidderSeatIndex: 2,
+      trickNumber: 1,
+      currentTrick: [
+        {
+          seatIndex: 1,
+          card: { id: 'heart-Q', kind: 'standard', suit: 'heart', rank: 'Q' },
+        },
+      ],
+      myHand: [
+        { id: 'heart-10', kind: 'standard', suit: 'heart', rank: '10' },
+        { id: 'spade-A', kind: 'standard', suit: 'spade', rank: 'A' },
+      ],
+    });
+
+    const { rerender } = render(
+      <TableScreen
+        room={room}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    const handRegion = screen.getByRole('region', { name: 'Your hand' });
+    const handCards = within(handRegion).getAllByRole('button', { name: /of /i });
+    expect(parseFloat(handCards[0].style.width)).toBeGreaterThanOrEqual(64);
+
+    const playedMobileCard = screen
+      .getByTestId('played-card-seat-2')
+      .querySelector('.rong-card-shell') as HTMLElement;
+    // Mobile played card bumped from 34px to 42px (+23.5%)
+    expect(parseFloat(playedMobileCard.style.width)).toBeGreaterThanOrEqual(41);
+
+    const cssText = fs.readFileSync(
+      path.resolve(__dirname, '../src/styles/app.css'),
+      'utf8',
+    );
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s+\.rong-card-shell[\s\S]*?width:\s*clamp\(64px,/);
+
+    // Desktop played card bumped from 48px to 58px (+20.8%)
+    act(() => {
+      setMockViewport(1280, false);
+      window.dispatchEvent(new Event('resize'));
+    });
+    const playedDesktopCard = screen
+      .getByTestId('played-card-seat-2')
+      .querySelector('.rong-card-shell') as HTMLElement;
+    expect(parseFloat(playedDesktopCard.style.width)).toBeGreaterThanOrEqual(57);
+  });
+
+  it('shows simultaneous Bid/Pass controls to all non-passed players and renders submitted "Bid N" badges on seats', () => {
+    mockMobileMatchMedia(390);
+    const onPlaceBid = vi.fn();
+
+    const simultaneousRoom = makeBaseRoom({
+      phase: 'bidding',
+      roundNumber: 2,
+      mySeatIndex: 3, // Non-host seat sees bid controls simultaneously when currentTurnSeatIndex is null
+      currentTurnSeatIndex: null,
+      highestBid: 7,
+      highestBidderSeatIndex: 2,
+      bidHistory: [
+        { seatIndex: 0, bid: 5, submittedAtMs: 1000, submissionOrder: 0 },
+        { seatIndex: 2, bid: 7, submittedAtMs: 1100, submissionOrder: 1 },
+        { seatIndex: 4, bid: 'skip', submittedAtMs: 1200, submissionOrder: 2 },
+      ],
+      turnDeadline: {
+        seatIndex: -1,
+        phase: 'bidding',
+        expiresAtMs: Date.now() + 8_000,
+        durationMs: 10_000,
+      },
+    });
+
+    const { rerender } = render(
+      <TableScreen
+        room={simultaneousRoom}
+        onPlaceBid={onPlaceBid}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    // Non-passed player sees simultaneous Bid/Pass controls
+    expect(screen.getByRole('region', { name: 'Bidding controls' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '8' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Pass' })).toBeEnabled();
+
+    // Immediate visibility: submitted bids appear directly on seats as "Bid N"
+    expect(screen.getByTestId('bidder-badge-1')).toHaveTextContent('Bid 5');
+    expect(screen.getByTestId('bidder-badge-3')).toHaveTextContent('Bid 7');
+    expect(screen.getByTestId('passed-badge-5')).toHaveTextContent('Passed');
+
+    // Once this player passes, controls disappear for the rest of bidding
+    rerender(
+      <TableScreen
+        room={{
+          ...simultaneousRoom,
+          bidHistory: [
+            ...simultaneousRoom.bidHistory,
+            { seatIndex: 3, bid: 'skip', submittedAtMs: 1300, submissionOrder: 3 },
+          ],
+        }}
+        onPlaceBid={onPlaceBid}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(screen.queryByRole('region', { name: 'Bidding controls' })).toBeNull();
+    expect(screen.getByTestId('table-status-line')).toHaveTextContent(/you passed/i);
   });
 });

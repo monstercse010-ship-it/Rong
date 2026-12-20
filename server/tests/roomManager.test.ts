@@ -1,7 +1,12 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import type { WebSocket } from 'ws';
 import { chooseBotTrump, getLegalMoves, type ServerMessage } from '@rong/shared';
-import { BOT_MOVE_DELAY_MS, RoomManager, TRICK_PAUSE_MS } from '../src/roomManager.js';
+import {
+  BOT_BID_DELAY_MS,
+  BOT_MOVE_DELAY_MS,
+  RoomManager,
+  TRICK_PAUSE_MS,
+} from '../src/roomManager.js';
 
 function createMockWs() {
   const sent: ServerMessage[] = [];
@@ -154,7 +159,7 @@ describe('Server RoomManager unit tests', () => {
     }
   });
 
-  it('triggers server timeout functions (10s bid pass, 15s trump most-held suit, 10s high-bot play)', () => {
+  it('triggers server timeout functions (10s simultaneous bid pass, 15s trump most-held suit, 10s high-bot play)', () => {
     const mgr = new RoomManager();
     const p0 = createMockWs();
     const p1 = createMockWs();
@@ -168,10 +173,8 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
 
-    // P0 bids 5, then P1..P3 time out (10s each -> auto-pass)
+    // P0 bids 5; P1..P3 do not submit within 10s -> simultaneous bid timeout treats non-submitters as Pass
     mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 5 });
-    vi.advanceTimersByTime(10_050);
-    vi.advanceTimersByTime(10_050);
     vi.advanceTimersByTime(10_050);
 
     expect(p0.lastState()!.phase).toBe('trump_selection');
@@ -186,6 +189,46 @@ describe('Server RoomManager unit tests', () => {
     vi.advanceTimersByTime(10_050);
     expect(p0.lastState()!.currentTrick).toHaveLength(1);
     expect(p0.lastState()!.currentTurnSeatIndex).toBe(1);
+  });
+
+  it('rejects a bid after bidding closes and breaks equal-bid ties by server submission order', () => {
+    const mgr = new RoomManager();
+    const p0 = createMockWs();
+    const p1 = createMockWs();
+    const p2 = createMockWs();
+    const p3 = createMockWs();
+
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    const code = p0.lastState()!.roomCode;
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
+    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
+    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(p0.ws, { type: 'start_match' });
+
+    // P2 submits 7 slightly before P1 also submits 7 (same highest value)
+    vi.advanceTimersByTime(100);
+    mgr.handleMessage(p2.ws, { type: 'place_bid', bid: 7 });
+    vi.advanceTimersByTime(50);
+    mgr.handleMessage(p1.ws, { type: 'place_bid', bid: 7 });
+
+    // Both submitted bids are broadcast immediately, and P2 leads the tie
+    const midState = p0.lastState()!;
+    expect(midState.phase).toBe('bidding');
+    expect(midState.highestBid).toBe(7);
+    expect(midState.highestBidderSeatIndex).toBe(2);
+    expect(midState.bidHistory.map((b) => b.submissionOrder)).toEqual([0, 1]);
+
+    // P0 and P3 pass -> bidding closes, P2 wins trump selection
+    mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(p3.ws, { type: 'place_bid', bid: 'skip' });
+    expect(p0.lastState()!.phase).toBe('trump_selection');
+    expect(p0.lastState()!.highestBidderSeatIndex).toBe(2);
+
+    // Late bid after bidding closed is rejected without altering state
+    mgr.handleMessage(p1.ws, { type: 'place_bid', bid: 8 });
+    expect(p1.errors().at(-1)).toMatch(/closed/i);
+    expect(p0.lastState()!.phase).toBe('trump_selection');
+    expect(p0.lastState()!.highestBid).toBe(7);
   });
 
   it('restores current state on reconnect with roomCode and reconnectToken', () => {
@@ -222,8 +265,9 @@ describe('Server RoomManager unit tests', () => {
     expect(restored.seats[1].status).toBe('joined');
   });
 
-  it('defaults BOT_MOVE_DELAY_MS to 3500 ms and TRICK_PAUSE_MS to 2500 ms', () => {
+  it('defaults BOT_MOVE_DELAY_MS to 3500 ms, BOT_BID_DELAY_MS to 1000 ms, and TRICK_PAUSE_MS to 2500 ms', () => {
     expect(BOT_MOVE_DELAY_MS).toBe(3500);
+    expect(BOT_BID_DELAY_MS).toBe(1000);
     expect(TRICK_PAUSE_MS).toBe(2500);
   });
 

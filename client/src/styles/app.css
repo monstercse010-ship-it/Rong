@@ -1216,6 +1216,36 @@ dialog::backdrop {
   box-shadow: 0 3px 10px rgba(0, 0, 0, 0.5);
 }
 
+.seat-bidder-badge.is-other-bid {
+  color: #f8fafc;
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.92) 0%, rgba(79, 70, 229, 0.92) 100%);
+  border-color: rgba(191, 219, 254, 0.72);
+}
+
+.seat-passed-badge {
+  position: absolute;
+  inset-block-start: -15px;
+  inset-inline-start: 50%;
+  transform: translateX(-50%);
+  z-index: 8;
+  white-space: nowrap;
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.45);
+  border-radius: 999px;
+  padding: 0.12rem 0.44rem;
+}
+
+.seat-slot-bottom-center .seat-bidder-badge,
+.seat-slot-bottom-center .seat-passed-badge {
+  inset-block-start: 0;
+  inset-inline-start: calc(50% + 22px);
+  transform: none;
+}
+
 .table-seat-avatar {
   position: relative;
   inline-size: 42px;
@@ -1609,7 +1639,8 @@ dialog::backdrop {
 /* Mobile Portrait & Touch-First Breakpoint (<= 768px, or coarse pointer <= 1024px) */
 @media (max-width: 768px), (pointer: coarse) and (max-width: 1024px) {
   .table-page {
-    gap: 0.3rem;
+    overflow-x: hidden;
+    gap: 0.28rem;
     padding:
       max(0.35rem, env(safe-area-inset-top))
       max(0.4rem, env(safe-area-inset-right))
@@ -1637,7 +1668,7 @@ dialog::backdrop {
 
   .table-page .felt-oval-arena {
     max-inline-size: min(100%, 500px);
-    block-size: clamp(385px, 49dvh, 455px);
+    block-size: clamp(365px, 47dvh, 440px);
   }
 
   .table-page .felt-oval-surface {
@@ -1687,14 +1718,22 @@ dialog::backdrop {
     font-size: 12px;
   }
 
+  .table-page .played-slot-top-center {
+    inset-block-start: 31%;
+  }
+
+  .table-page .played-slot-bottom-center {
+    inset-block-start: 68%;
+  }
+
   .table-page .played-slot-lower-left,
   .table-page .played-slot-upper-left {
-    inset-inline-start: 27%;
+    inset-inline-start: 26%;
   }
 
   .table-page .played-slot-upper-right,
   .table-page .played-slot-lower-right {
-    inset-inline-start: 73%;
+    inset-inline-start: 74%;
   }
 
   .table-page .played-card-nametag {
@@ -1714,23 +1753,30 @@ dialog::backdrop {
     gap: 0.32rem;
   }
 
+  .table-page .hand-cards-fan {
+    max-inline-size: 100%;
+    padding-block: 4px 10px;
+  }
+
   .table-page .hand-cards-fan > * + * {
-    margin-inline-start: -20px;
+    margin-inline-start: clamp(-36px, -9.2vw, -32px);
   }
 
   .table-page .hand-cards-fan:has(> :nth-child(11)) > * + * {
-    margin-inline-start: -25px;
+    margin-inline-start: clamp(-46px, -11.6vw, -40px);
   }
 
   .table-page .hand-cards-fan .rong-card-shell {
-    min-inline-size: 44px;
+    width: clamp(64px, 16.5vw, 72px) !important;
+    min-inline-size: 64px;
     min-block-size: 44px;
   }
 }
 
 /* Explicit .is-mobile mirrors the breakpoint media query from TableScreen's useIsMobile hook */
 .table-page.is-mobile {
-  gap: 0.3rem;
+  overflow-x: hidden;
+  gap: 0.28rem;
   padding:
     max(0.35rem, env(safe-area-inset-top))
     max(0.4rem, env(safe-area-inset-right))
@@ -1746,7 +1792,7 @@ dialog::backdrop {
 
 .table-page.is-mobile .felt-oval-arena {
   max-inline-size: min(100%, 500px);
-  block-size: clamp(385px, 49dvh, 455px);
+  block-size: clamp(365px, 47dvh, 440px);
 }
 
 .table-page.is-mobile .felt-oval-surface {
@@ -1784,14 +1830,22 @@ dialog::backdrop {
   block-size: 72px;
 }
 
+.table-page.is-mobile .played-slot-top-center {
+  inset-block-start: 31%;
+}
+
+.table-page.is-mobile .played-slot-bottom-center {
+  inset-block-start: 68%;
+}
+
 .table-page.is-mobile .played-slot-lower-left,
 .table-page.is-mobile .played-slot-upper-left {
-  inset-inline-start: 27%;
+  inset-inline-start: 26%;
 }
 
 .table-page.is-mobile .played-slot-upper-right,
 .table-page.is-mobile .played-slot-lower-right {
-  inset-inline-start: 73%;
+  inset-inline-start: 74%;
 }
 
 .table-page.is-mobile .played-card-nametag {
@@ -1823,16 +1877,22 @@ dialog::backdrop {
   gap: 0.32rem;
 }
 
+.table-page.is-mobile .hand-cards-fan {
+  max-inline-size: 100%;
+  padding-block: 4px 10px;
+}
+
 .table-page.is-mobile .hand-cards-fan > * + * {
-  margin-inline-start: -20px;
+  margin-inline-start: clamp(-36px, -9.2vw, -32px);
 }
 
 .table-page.is-mobile .hand-cards-fan:has(> :nth-child(11)) > * + * {
-  margin-inline-start: -25px;
+  margin-inline-start: clamp(-46px, -11.6vw, -40px);
 }
 
 .table-page.is-mobile .hand-cards-fan .rong-card-shell {
-  min-inline-size: 44px;
+  width: clamp(64px, 16.5vw, 72px) !important;
+  min-inline-size: 64px;
   min-block-size: 44px;
 }
 

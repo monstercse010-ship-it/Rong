@@ -6,8 +6,11 @@ import {
   computeRoundScore,
   determineTrickWinner,
   getLegalMoves,
+  getSeatBidStatus,
   getTeamForSeat,
   getTotalTricksPerRound,
+  haveAllSeatsBid,
+  resolveHighestBid,
 } from './rules.js';
 import type {
   BidAction,
@@ -88,7 +91,6 @@ export function startPureRound(
     state.roundNumber === 0 && state.redealCount === 0
       ? state.mode - 1
       : (state.dealerSeatIndex + 1) % state.mode;
-  const firstBidder = (nextDealer + 1) % state.mode;
 
   return {
     ...state,
@@ -96,7 +98,8 @@ export function startPureRound(
     roundNumber: state.roundNumber + 1,
     dealerSeatIndex: nextDealer,
     hands: dealHands(state.mode, rng),
-    currentTurnSeatIndex: firstBidder,
+    // Simultaneous bidding: all seats can bid/pass concurrently until closing condition.
+    currentTurnSeatIndex: null,
     highestBid: null,
     highestBidderSeatIndex: null,
     bidHistory: [],
@@ -110,81 +113,118 @@ export function startPureRound(
   };
 }
 
-export function applyPureBid(
+export interface ApplyPureBidOptions {
+  rng?: () => number;
+  submittedAtMs?: number;
+}
+
+function finalizeBiddingPhase(
   state: PureMatchState,
-  seatIndex: number,
-  bid: number | 'pass',
-  rng: () => number = Math.random,
+  nextHistory: BidAction[],
+  rng: () => number,
 ): PureMatchState {
-  if (state.phase !== 'bidding') {
-    throw new Error('Cannot place bid outside bidding phase.');
-  }
-  if (state.currentTurnSeatIndex !== seatIndex) {
-    throw new Error(`Not seat ${seatIndex}'s turn to bid.`);
-  }
+  const { highestBid, highestBidderSeatIndex } = resolveHighestBid(nextHistory);
 
-  let nextHighestBid = state.highestBid;
-  let nextHighestBidder = state.highestBidderSeatIndex;
-
-  if (bid !== 'pass') {
-    if (
-      !VALID_BIDS.includes(bid as (typeof VALID_BIDS)[number]) ||
-      (state.highestBid !== null && bid <= state.highestBid)
-    ) {
-      throw new Error(`Invalid bid ${bid}.`);
-    }
-    nextHighestBid = bid;
-    nextHighestBidder = seatIndex;
-  }
-
-  const nextHistory: BidAction[] = [
-    ...state.bidHistory,
-    { seatIndex, bid: bid === 'pass' ? 'skip' : bid },
-  ];
-
-  if (nextHistory.length >= state.mode) {
-    if (nextHighestBidder === null || nextHighestBid === null) {
-      // Everyone passed: current round is void, earlier scores stay, and cards are redealt.
-      const voidSummary: RoundSummary = {
-        roundNumber: state.roundNumber,
-        voidReason: 'all_skipped',
-        bidderSeatIndex: null,
-        biddingTeam: null,
-        bidAmount: null,
-        trumpSuit: null,
-        teamTricks: [0, 0],
-        bidMet: null,
-        scoreDeltas: [0, 0],
-        teamTotalsAfter: [...state.teamScores] as [number, number],
-        lastTrickVoided: false,
-      };
-      const voidedState: PureMatchState = {
-        ...state,
-        highestBid: null,
-        highestBidderSeatIndex: null,
-        bidHistory: nextHistory,
-        roundHistory: [...state.roundHistory, voidSummary],
-        redealCount: state.redealCount + 1,
-      };
-      return startPureRound(voidedState, rng);
-    }
-
-    return {
-      ...state,
-      phase: 'trump_selection',
-      highestBid: nextHighestBid,
-      highestBidderSeatIndex: nextHighestBidder,
-      bidHistory: nextHistory,
-      currentTurnSeatIndex: nextHighestBidder,
+  if (highestBidderSeatIndex === null || highestBid === null) {
+    // Everyone passed: current round is void, earlier scores stay, and cards are redealt.
+    const voidSummary: RoundSummary = {
+      roundNumber: state.roundNumber,
+      voidReason: 'all_skipped',
+      bidderSeatIndex: null,
+      biddingTeam: null,
+      bidAmount: null,
+      trumpSuit: null,
+      teamTricks: [0, 0],
+      bidMet: null,
+      scoreDeltas: [0, 0],
+      teamTotalsAfter: [...state.teamScores] as [number, number],
+      lastTrickVoided: false,
     };
+    const voidedState: PureMatchState = {
+      ...state,
+      highestBid: null,
+      highestBidderSeatIndex: null,
+      bidHistory: nextHistory,
+      roundHistory: [...state.roundHistory, voidSummary],
+      redealCount: state.redealCount + 1,
+    };
+    return startPureRound(voidedState, rng);
   }
 
   return {
     ...state,
-    highestBid: nextHighestBid,
-    highestBidderSeatIndex: nextHighestBidder,
+    phase: 'trump_selection',
+    highestBid,
+    highestBidderSeatIndex,
     bidHistory: nextHistory,
-    currentTurnSeatIndex: (seatIndex + 1) % state.mode,
+    currentTurnSeatIndex: highestBidderSeatIndex,
+  };
+}
+
+export function applyPureBid(
+  state: PureMatchState,
+  seatIndex: number,
+  bid: number | 'pass',
+  rngOrOptions: (() => number) | ApplyPureBidOptions = Math.random,
+): PureMatchState {
+  if (state.phase !== 'bidding') {
+    throw new Error('Cannot place bid outside bidding phase.');
+  }
+  if (seatIndex < 0 || seatIndex >= state.mode) {
+    throw new Error(`Invalid seat ${seatIndex}.`);
+  }
+
+  const rng =
+    typeof rngOrOptions === 'function'
+      ? rngOrOptions
+      : (rngOrOptions.rng ?? Math.random);
+  const submittedAtMs =
+    typeof rngOrOptions === 'function'
+      ? Date.now()
+      : (rngOrOptions.submittedAtMs ?? Date.now());
+
+  const prevSubmission = getSeatBidStatus(state.bidHistory, seatIndex);
+  if (prevSubmission?.bid === 'skip') {
+    throw new Error('Player has already passed and cannot bid again.');
+  }
+
+  if (bid !== 'pass') {
+    if (!VALID_BIDS.includes(bid as (typeof VALID_BIDS)[number])) {
+      throw new Error(`Invalid bid ${bid}.`);
+    }
+    // [ASSUMED] A player who already submitted a numeric bid may change their bid
+    // while bidding is open, only if strictly higher than the current highest bid.
+    if (
+      prevSubmission !== null &&
+      typeof prevSubmission.bid === 'number' &&
+      state.highestBid !== null &&
+      bid <= state.highestBid
+    ) {
+      throw new Error(
+        `Changed bid ${bid} must be higher than current highest bid ${state.highestBid}.`,
+      );
+    }
+  }
+
+  const nextAction: BidAction = {
+    seatIndex,
+    bid: bid === 'pass' ? 'skip' : bid,
+    submittedAtMs,
+    submissionOrder: state.bidHistory.length,
+  };
+  const nextHistory: BidAction[] = [...state.bidHistory, nextAction];
+
+  if (haveAllSeatsBid(nextHistory, state.mode)) {
+    return finalizeBiddingPhase(state, nextHistory, rng);
+  }
+
+  const { highestBid, highestBidderSeatIndex } = resolveHighestBid(nextHistory);
+  return {
+    ...state,
+    highestBid,
+    highestBidderSeatIndex,
+    bidHistory: nextHistory,
+    currentTurnSeatIndex: null,
   };
 }
 
@@ -192,10 +232,24 @@ export function applyPureBidTimeout(
   state: PureMatchState,
   rng: () => number = Math.random,
 ): PureMatchState {
-  if (state.phase !== 'bidding' || state.currentTurnSeatIndex === null) {
-    throw new Error('No active bidding turn.');
+  if (state.phase !== 'bidding') {
+    throw new Error('No active bidding phase.');
   }
-  return applyPureBid(state, state.currentTurnSeatIndex, 'pass', rng);
+
+  const nowMs = Date.now();
+  const nextHistory: BidAction[] = [...state.bidHistory];
+  for (let seatIndex = 0; seatIndex < state.mode; seatIndex += 1) {
+    if (getSeatBidStatus(nextHistory, seatIndex) === null) {
+      nextHistory.push({
+        seatIndex,
+        bid: 'skip',
+        submittedAtMs: nowMs,
+        submissionOrder: nextHistory.length,
+      });
+    }
+  }
+
+  return finalizeBiddingPhase(state, nextHistory, rng);
 }
 
 export function applyPureTrumpChoice(

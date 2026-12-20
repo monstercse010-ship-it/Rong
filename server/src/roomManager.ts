@@ -15,6 +15,7 @@ import {
   chooseBotTrump,
   createPureMatchState,
   getLegalMoves,
+  getSeatBidStatus,
   getTeamForSeat,
   getTotalTricksPerRound,
   startPureRound,
@@ -71,6 +72,7 @@ interface SocketSession {
 export interface RoomManagerOptions {
   onMatchComplete?: (match: CompletedMatchInput) => void | Promise<void>;
   botDelayMs?: number;
+  botBidDelayMs?: number;
   trickPauseMs?: number;
   redealPauseMs?: number;
 }
@@ -82,6 +84,7 @@ function parseDelayEnv(raw: string | undefined, fallback: number): number {
 }
 
 export const BOT_MOVE_DELAY_MS = parseDelayEnv(process.env.BOT_MOVE_DELAY_MS, 3500);
+export const BOT_BID_DELAY_MS = parseDelayEnv(process.env.BOT_BID_DELAY_MS, 1000);
 export const TRICK_PAUSE_MS = parseDelayEnv(process.env.TRICK_PAUSE_MS, 2500);
 const DEFAULT_REDEAL_PAUSE_MS = 1400;
 
@@ -90,12 +93,16 @@ export class RoomManager {
   private sessions = new Map<WebSocket, SocketSession>();
   private onMatchComplete?: (match: CompletedMatchInput) => void | Promise<void>;
   private botDelayMs: number;
+  private botBidDelayMs: number;
   private trickPauseMs: number;
   private redealPauseMs: number;
 
   constructor(options?: RoomManagerOptions) {
     this.onMatchComplete = options?.onMatchComplete;
     this.botDelayMs = options?.botDelayMs ?? BOT_MOVE_DELAY_MS;
+    this.botBidDelayMs =
+      options?.botBidDelayMs ??
+      (options?.botDelayMs !== undefined ? options.botDelayMs : BOT_BID_DELAY_MS);
     this.trickPauseMs = options?.trickPauseMs ?? TRICK_PAUSE_MS;
     this.redealPauseMs = options?.redealPauseMs ?? DEFAULT_REDEAL_PAUSE_MS;
   }
@@ -559,8 +566,7 @@ export class RoomManager {
     room.match = initialMatch;
     room.lastRoundSummary = null;
     room.phase = initialMatch.phase;
-    const firstSeat = initialMatch.currentTurnSeatIndex!;
-    room.statusMessage = `Round ${initialMatch.roundNumber} dealt! ${room.seats[firstSeat].name} opens bidding.`;
+    room.statusMessage = `Round ${initialMatch.roundNumber} dealt! All players may bid (5–9) or Pass.`;
 
     this.scheduleTurn(room);
     this.broadcastState(room);
@@ -602,8 +608,7 @@ export class RoomManager {
     room.match = startPureRound(room.match);
     room.phase = room.match.phase;
     room.lastRoundSummary = null;
-    const firstSeat = room.match.currentTurnSeatIndex!;
-    room.statusMessage = `Round ${room.match.roundNumber} dealt! ${room.seats[firstSeat].name} opens bidding.`;
+    room.statusMessage = `Round ${room.match.roundNumber} dealt! All players may bid (5–9) or Pass.`;
     this.scheduleTurn(room);
     this.broadcastState(room);
   }
@@ -614,11 +619,7 @@ export class RoomManager {
     const { room, session } = ctx;
 
     if (!room.match || room.phase !== 'bidding') {
-      this.sendError(ws, 'Not currently in bidding phase.');
-      return;
-    }
-    if (room.match.currentTurnSeatIndex !== session.seatIndex) {
-      this.sendError(ws, 'It is not your turn to bid.');
+      this.sendError(ws, 'Bidding phase has closed.');
       return;
     }
 
@@ -628,6 +629,7 @@ export class RoomManager {
         room.match,
         session.seatIndex,
         bid === 'skip' ? 'pass' : bid,
+        { submittedAtMs: Date.now() },
       );
       this.afterBidState(room, next, session.seatIndex, bid, false, prevRedealCount);
     } catch (err) {
@@ -638,15 +640,15 @@ export class RoomManager {
   private afterBidState(
     room: RoomInternal,
     next: PureMatchState,
-    actorSeat: number,
+    actorSeat: number | null,
     bid: number | 'skip',
     timedOut: boolean,
     prevRedealCount: number,
   ): void {
-    this.clearTimers(room);
     room.match = next;
 
     if (next.redealCount > prevRedealCount) {
+      this.clearTimers(room);
       const voidSummary = next.roundHistory[next.roundHistory.length - 1] ?? null;
       room.lastRoundSummary = voidSummary;
       room.phase = 'bidding';
@@ -657,23 +659,27 @@ export class RoomManager {
     }
 
     room.phase = next.phase;
-    const actor = room.seats[actorSeat];
-    const bidLabel =
-      bid === 'skip'
-        ? timedOut
-          ? `${actor.name} timed out (passed).`
-          : `${actor.name} passed.`
-        : `${actor.name} bid ${bid}!`;
 
     if (next.phase === 'trump_selection') {
+      this.clearTimers(room);
       const winner = room.seats[next.highestBidderSeatIndex!];
-      room.statusMessage = `${winner.name} won the bid (${next.highestBid})! Selecting trump suit...`;
-    } else {
-      const nextActor = room.seats[next.currentTurnSeatIndex!];
-      room.statusMessage = `${bidLabel} ${nextActor.name}'s turn to bid.`;
+      room.statusMessage = timedOut
+        ? `Bidding closed! ${winner.name} won the bid (${next.highestBid})! Selecting trump suit...`
+        : `${winner.name} won the bid (${next.highestBid})! Selecting trump suit...`;
+      this.scheduleTurn(room);
+      this.broadcastState(room);
+      return;
     }
 
-    this.scheduleTurn(room);
+    // Simultaneous bidding still open: keep shared 10s turnTimer running, broadcast bid immediately,
+    // and ensure next pending bot is scheduled.
+    if (actorSeat !== null) {
+      const actor = room.seats[actorSeat];
+      const bidLabel =
+        bid === 'skip' ? `${actor.name} passed.` : `${actor.name} bid ${bid}!`;
+      room.statusMessage = `${bidLabel} Waiting for remaining bids...`;
+    }
+    this.scheduleNextBotBid(room);
     this.broadcastState(room);
   }
 
@@ -843,12 +849,33 @@ export class RoomManager {
 
   private scheduleTurn(room: RoomInternal): void {
     const match = room.match;
+    if (!match) {
+      room.turnDeadline = null;
+      return;
+    }
+
+    if (match.phase === 'bidding') {
+      room.turnDeadline = {
+        seatIndex: -1,
+        phase: 'bidding',
+        expiresAtMs: Date.now() + BID_TURN_MS,
+        durationMs: BID_TURN_MS,
+      };
+      room.turnTimer = setTimeout(() => {
+        if (!room.match || room.phase !== 'bidding') {
+          return;
+        }
+        const prevRedeal = room.match.redealCount;
+        const next = applyPureBidTimeout(room.match);
+        this.afterBidState(room, next, null, 'skip', true, prevRedeal);
+      }, BID_TURN_MS);
+      this.scheduleNextBotBid(room);
+      return;
+    }
+
     if (
-      !match ||
       match.currentTurnSeatIndex === null ||
-      (match.phase !== 'bidding' &&
-        match.phase !== 'trump_selection' &&
-        match.phase !== 'playing')
+      (match.phase !== 'trump_selection' && match.phase !== 'playing')
     ) {
       room.turnDeadline = null;
       return;
@@ -858,11 +885,7 @@ export class RoomManager {
     const seatIndex = match.currentTurnSeatIndex;
     const seat = room.seats[seatIndex];
     const durationMs =
-      phase === 'trump_selection'
-        ? TRUMP_SELECTION_MS
-        : phase === 'bidding'
-          ? BID_TURN_MS
-          : PLAY_TURN_MS;
+      phase === 'trump_selection' ? TRUMP_SELECTION_MS : PLAY_TURN_MS;
 
     room.turnDeadline = {
       seatIndex,
@@ -879,14 +902,14 @@ export class RoomManager {
     }
 
     room.turnTimer = setTimeout(() => {
-      if (!room.match || room.phase !== phase || room.match.currentTurnSeatIndex !== seatIndex) {
+      if (
+        !room.match ||
+        room.phase !== phase ||
+        room.match.currentTurnSeatIndex !== seatIndex
+      ) {
         return;
       }
-      if (phase === 'bidding') {
-        const prevRedeal = room.match.redealCount;
-        const next = applyPureBidTimeout(room.match);
-        this.afterBidState(room, next, seatIndex, 'skip', true, prevRedeal);
-      } else if (phase === 'trump_selection') {
+      if (phase === 'trump_selection') {
         const next = applyPureTrumpTimeout(room.match);
         this.afterTrumpState(room, next, seatIndex, true);
       } else if (phase === 'playing') {
@@ -897,9 +920,62 @@ export class RoomManager {
     }, durationMs);
   }
 
+  private scheduleNextBotBid(room: RoomInternal): void {
+    const match = room.match;
+    if (!match || room.phase !== 'bidding' || room.botTimer !== null) {
+      return;
+    }
+
+    const startOffset = (match.dealerSeatIndex + 1) % room.mode;
+    let nextBotSeat: number | null = null;
+    for (let i = 0; i < room.mode; i += 1) {
+      const idx = (startOffset + i) % room.mode;
+      const seat = room.seats[idx];
+      if (
+        seat?.kind === 'bot' &&
+        getSeatBidStatus(match.bidHistory, idx) === null
+      ) {
+        nextBotSeat = idx;
+        break;
+      }
+    }
+
+    if (nextBotSeat === null) {
+      return;
+    }
+
+    room.botTimer = setTimeout(() => {
+      room.botTimer = null;
+      this.executeBotBid(room, nextBotSeat!);
+    }, this.botBidDelayMs);
+  }
+
+  private executeBotBid(room: RoomInternal, seatIndex: number): void {
+    const match = room.match;
+    if (!match || room.phase !== 'bidding') {
+      return;
+    }
+    if (getSeatBidStatus(match.bidHistory, seatIndex) !== null) {
+      this.scheduleNextBotBid(room);
+      return;
+    }
+    const seat = room.seats[seatIndex];
+    const difficulty: BotDifficulty = seat.botDifficulty ?? 'medium';
+    const hand = match.hands[seatIndex];
+    const prevRedeal = match.redealCount;
+    const botBid = chooseBotBid(hand, match.highestBid, room.mode, difficulty);
+    const next = applyPureBid(
+      match,
+      seatIndex,
+      botBid === 'skip' ? 'pass' : botBid,
+      { submittedAtMs: Date.now() },
+    );
+    this.afterBidState(room, next, seatIndex, botBid, false, prevRedeal);
+  }
+
   private executeBotTurn(
     room: RoomInternal,
-    phase: 'bidding' | 'trump_selection' | 'playing',
+    phase: 'trump_selection' | 'playing',
     seatIndex: number,
   ): void {
     const match = room.match;
@@ -910,16 +986,7 @@ export class RoomManager {
     const difficulty: BotDifficulty = seat.botDifficulty ?? 'medium';
     const hand = match.hands[seatIndex];
 
-    if (phase === 'bidding') {
-      const prevRedeal = match.redealCount;
-      const botBid = chooseBotBid(hand, match.highestBid, room.mode, difficulty);
-      const next = applyPureBid(
-        match,
-        seatIndex,
-        botBid === 'skip' ? 'pass' : botBid,
-      );
-      this.afterBidState(room, next, seatIndex, botBid, false, prevRedeal);
-    } else if (phase === 'trump_selection') {
+    if (phase === 'trump_selection') {
       const suit = chooseBotTrump(hand, difficulty, room.mode);
       const next = applyPureTrumpChoice(match, seatIndex, suit);
       this.afterTrumpState(room, next, seatIndex, false);

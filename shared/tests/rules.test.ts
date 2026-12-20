@@ -473,15 +473,58 @@ describe('Bot difficulty levels (Easy, Medium, High)', () => {
   });
 });
 
-describe('Pure round transitions: all-pass redeal and timeouts', () => {
+describe('Pure round transitions: simultaneous bidding, all-pass redeal, and timeouts', () => {
+  it('breaks ties on equal highest bids by earlier submission time', () => {
+    let state = createPureMatchState(4);
+    expect(state.phase).toBe('bidding');
+    expect(state.currentTurnSeatIndex).toBeNull();
+
+    // Seat 2 bids 7 at t=1000, Seat 0 also bids 7 at t=1200 -> Seat 2 wins tie
+    state = applyPureBid(state, 2, 7, { submittedAtMs: 1000 });
+    state = applyPureBid(state, 0, 7, { submittedAtMs: 1200 });
+    expect(state.phase).toBe('bidding');
+    expect(state.highestBid).toBe(7);
+    expect(state.highestBidderSeatIndex).toBe(2);
+
+    // Remaining seats pass -> bidding closes, Seat 2 chooses trump
+    state = applyPureBid(state, 1, 'pass', { submittedAtMs: 1300 });
+    state = applyPureBid(state, 3, 'pass', { submittedAtMs: 1400 });
+    expect(state.phase).toBe('trump_selection');
+    expect(state.highestBid).toBe(7);
+    expect(state.highestBidderSeatIndex).toBe(2);
+    expect(state.currentTurnSeatIndex).toBe(2);
+  });
+
+  it('rejects bidding after passing and requires changed bids to exceed current highest bid', () => {
+    let state = createPureMatchState(4);
+    state = applyPureBid(state, 1, 'pass', { submittedAtMs: 100 });
+    expect(() => applyPureBid(state, 1, 6, { submittedAtMs: 200 })).toThrow(/already passed/i);
+
+    // Seat 0 bids 6; changing to 6 or 5 must be rejected, changing to 7 succeeds
+    state = applyPureBid(state, 0, 6, { submittedAtMs: 300 });
+    expect(() => applyPureBid(state, 0, 6, { submittedAtMs: 350 })).toThrow(/higher/i);
+    expect(() => applyPureBid(state, 0, 5, { submittedAtMs: 360 })).toThrow(/higher/i);
+
+    state = applyPureBid(state, 0, 7, { submittedAtMs: 400 });
+    expect(state.highestBid).toBe(7);
+    expect(state.highestBidderSeatIndex).toBe(0);
+    expect(state.phase).toBe('bidding');
+
+    // Seat 2 and 3 submit passes -> all 4 seats submitted -> closes immediately
+    state = applyPureBid(state, 2, 'pass', { submittedAtMs: 500 });
+    state = applyPureBid(state, 3, 'pass', { submittedAtMs: 600 });
+    expect(state.phase).toBe('trump_selection');
+    expect(state.highestBidderSeatIndex).toBe(0);
+  });
+
   it('voids the round, preserves earlier scores, and redeals when all players pass', () => {
     let state = createPureMatchState(6, [11, -5]);
     const initialHandsSnapshot = state.hands.map((h) => h.map((c) => c.id));
     expect(state.roundNumber).toBe(1);
     expect(state.phase).toBe('bidding');
 
-    for (let i = 0; i < 6; i += 1) {
-      state = applyPureBid(state, state.currentTurnSeatIndex!, 'pass');
+    for (let seat = 0; seat < 6; seat += 1) {
+      state = applyPureBid(state, seat, 'pass');
     }
 
     expect(state.phase).toBe('bidding');
@@ -497,17 +540,16 @@ describe('Pure round transitions: all-pass redeal and timeouts', () => {
     expect(state.hands.map((h) => h.map((c) => c.id))).not.toEqual(initialHandsSnapshot);
   });
 
-  it('handles bid timeout (auto-pass), trump timeout (most-held suit), and play timeout (High-bot legal card)', () => {
+  it('handles simultaneous bid timeout (auto-pass all non-submitters), trump timeout (most-held suit), and play timeout (High-bot legal card)', () => {
     let state = createPureMatchState(4);
-    state = applyPureBid(state, state.currentTurnSeatIndex!, 6);
-    // Remaining 3 seats time out -> auto-pass
-    state = applyPureBidTimeout(state);
-    state = applyPureBidTimeout(state);
+    state = applyPureBid(state, 0, 6);
+    // Remaining 3 seats have not submitted when 10s bidding timer expires -> all treated as Pass
     state = applyPureBidTimeout(state);
 
     expect(state.phase).toBe('trump_selection');
     expect(state.highestBid).toBe(6);
     expect(state.highestBidderSeatIndex).toBe(0);
+    expect(state.bidHistory.filter((b) => b.bid === 'skip')).toHaveLength(3);
 
     const expectedMostHeldSuit = chooseBotTrump(state.hands[0], 'medium', 4);
     // Trump selection times out -> suit with most cards in hand is chosen and highest bidder leads

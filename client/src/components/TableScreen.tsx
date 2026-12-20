@@ -3,6 +3,7 @@ import {
   SUITS,
   determineTrickWinner,
   getLegalMoves,
+  getSeatBidStatus,
   getValidBids,
   type GameMode,
   type RoomView,
@@ -192,10 +193,17 @@ function formatStatusLine(room: RoomView, mySeatIndex: number): string {
       ? 'Your turn — tap a card to play'
       : `${activeName} is playing...`;
   }
-  if (room.phase === 'bidding' && activeSeat) {
-    return activeIdx === mySeatIndex
-      ? 'Your turn to bid...'
-      : `${activeName} is bidding...`;
+  if (room.phase === 'bidding') {
+    const myBid = getSeatBidStatus(room.bidHistory, mySeatIndex);
+    if (myBid?.bid === 'skip') {
+      return 'You passed — waiting for other players...';
+    }
+    if (myBid && typeof myBid.bid === 'number') {
+      return room.highestBidderSeatIndex === mySeatIndex
+        ? `Your bid (${myBid.bid}) leads — waiting for others...`
+        : `You bid ${myBid.bid} (highest: Bid ${room.highestBid}) — raise or Pass`;
+    }
+    return 'All players bidding — choose 5 to 9 or Pass';
   }
   if (room.phase === 'trump_selection' && activeSeat) {
     return activeIdx === mySeatIndex
@@ -485,6 +493,9 @@ export function TableScreen({
     : room.myHand;
 
   const validBids = getValidBids(room.highestBid);
+  const myBidStatus = getSeatBidStatus(room.bidHistory, mySeatIndex);
+  const hasMySeatPassed = myBidStatus?.bid === 'skip';
+  const canBidNow = !isDealing && room.phase === 'bidding' && !hasMySeatPassed;
   const [selectedBid, setSelectedBid] = useState<number | null>(
     validBids[0] ?? null,
   );
@@ -615,7 +626,7 @@ export function TableScreen({
   }, [room.roomCode, room.lastJokerEventId, trickJokerKeySig]);
 
   useEffect(() => {
-    if (!isMyTurn || room.phase !== 'bidding') {
+    if (!canBidNow) {
       setSelectedBid(null);
     } else if (
       validBids.length > 0 &&
@@ -625,7 +636,7 @@ export function TableScreen({
     } else if (validBids.length === 0) {
       setSelectedBid(null);
     }
-  }, [isMyTurn, room.phase, room.highestBid, selectedBid, validBids]);
+  }, [canBidNow, room.highestBid, selectedBid, validBids]);
 
   // Clockwise seats starting with mySeatIndex (You) at bottom centre
   const seatOffsets = Array.from({ length: room.mode }, (_, offset) => offset);
@@ -867,10 +878,31 @@ export function TableScreen({
             const seat = room.seats[(mySeatIndex + offset) % room.mode];
             const isMe = seat.seatIndex === mySeatIndex;
             const slot = getTableSlot(offset, room.mode);
-            const active = !isDealing && room.currentTurnSeatIndex === seat.seatIndex;
-            const isBidder =
+            const seatBidStatus =
+              room.phase === 'bidding'
+                ? getSeatBidStatus(room.bidHistory, seat.seatIndex)
+                : null;
+            const seatSubmittedBid =
+              seatBidStatus && typeof seatBidStatus.bid === 'number'
+                ? seatBidStatus.bid
+                : null;
+            const seatPassed = seatBidStatus?.bid === 'skip';
+            const active =
+              !isDealing &&
+              (room.phase === 'bidding'
+                ? (room.currentTurnSeatIndex !== null
+                    ? room.currentTurnSeatIndex === seat.seatIndex
+                    : isMe && canBidNow)
+                : room.currentTurnSeatIndex === seat.seatIndex);
+            const isLeadingBidder =
               room.highestBid !== null &&
               room.highestBidderSeatIndex === seat.seatIndex;
+            const shownBidAmount =
+              room.phase === 'bidding'
+                ? seatSubmittedBid
+                : isLeadingBidder
+                  ? room.highestBid
+                  : null;
             const displayName = isMe ? 'You' : seat.name;
             const initial = displayName.trim().charAt(0).toUpperCase() || 'P';
             const seatAvatar = localSeatAvatars[seat.seatIndex] ?? seat.avatar;
@@ -887,14 +919,22 @@ export function TableScreen({
                 data-testid={`table-seat-${seat.seatIndex + 1}`}
                 data-slot={slot}
                 data-team={seat.team === 0 ? 'Team A' : 'Team B'}
-                className={`table-seat seat-slot-${slot} team-${seat.team} ${active ? 'active-turn' : ''} ${isBidder ? 'is-bidder' : ''}`}
+                className={`table-seat seat-slot-${slot} team-${seat.team} ${active ? 'active-turn' : ''} ${isLeadingBidder ? 'is-bidder' : ''}`}
               >
-                {isBidder && (
+                {shownBidAmount !== null && (
                   <span
-                    className="seat-bidder-badge"
+                    className={`seat-bidder-badge ${isLeadingBidder ? '' : 'is-other-bid'}`}
                     data-testid={`bidder-badge-${seat.seatIndex + 1}`}
                   >
-                    Bid {room.highestBid}
+                    Bid {shownBidAmount}
+                  </span>
+                )}
+                {shownBidAmount === null && seatPassed && (
+                  <span
+                    className="seat-passed-badge"
+                    data-testid={`passed-badge-${seat.seatIndex + 1}`}
+                  >
+                    Passed
                   </span>
                 )}
 
@@ -980,7 +1020,7 @@ export function TableScreen({
                   <div className="played-card-frame">
                     <Card
                       face={play.card}
-                      size={isMobile ? 34 : 48}
+                      size={isMobile ? 41 : 58}
                       className={isJoker ? 'is-joker-card' : undefined}
                       isTrump={
                         play.card.kind === 'standard' &&
@@ -1113,12 +1153,14 @@ export function TableScreen({
           aria-live="polite"
         >
           {statusLineText}
-          {!isDealing && isMyTurn && room.turnDeadline ? ` (${secondsLeft}s)` : ''}
+          {!isDealing && (isMyTurn || canBidNow) && room.turnDeadline
+            ? ` (${secondsLeft}s)`
+            : ''}
         </p>
       </div>
 
       <section className="hand-dock" aria-label="Your hand">
-        {!isDealing && room.phase === 'bidding' && isMyTurn && (
+        {canBidNow && (
           <div
             className="table-action-bar"
             role="region"
@@ -1211,13 +1253,13 @@ export function TableScreen({
             const isDisabled = !isPlayingTurn || !isLegal;
             const mid = (visibleMyHand.length - 1) / 2;
             const offsetFromMid = idx - mid;
-            const angle = offsetFromMid * (isMobile ? 2.4 : 1.6);
-            const arcY = Math.pow(Math.abs(offsetFromMid), 1.6) * (isMobile ? 1.2 : 0.9);
+            const angle = offsetFromMid * (isMobile ? 1.8 : 1.6);
+            const arcY = Math.pow(Math.abs(offsetFromMid), 1.6) * (isMobile ? 0.75 : 0.9);
             return (
               <Card
                 key={card.id}
                 face={card}
-                size={isMobile ? 46 : 66}
+                size={66}
                 interactive
                 playable={isLegal}
                 disabled={isDisabled}

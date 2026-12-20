@@ -1,5 +1,6 @@
 import { RANK_VALUES } from './deck.js';
 import type {
+  BidAction,
   Card,
   GameMode,
   PlayedCard,
@@ -29,6 +30,98 @@ export function getValidBids(highestBid: number | null): number[] {
     return [...VALID_BIDS];
   }
   return VALID_BIDS.filter((bid) => bid > highestBid);
+}
+
+/**
+ * Returns the latest bidding action submitted by a given seat in the current round.
+ */
+export function getSeatBidStatus(
+  bidHistory: readonly BidAction[],
+  seatIndex: number,
+): BidAction | null {
+  for (let i = bidHistory.length - 1; i >= 0; i -= 1) {
+    if (bidHistory[i].seatIndex === seatIndex) {
+      return bidHistory[i];
+    }
+  }
+  return null;
+}
+
+/**
+ * Returns true if every seat (0 .. mode - 1) has submitted at least one bid or pass.
+ */
+export function haveAllSeatsBid(
+  bidHistory: readonly BidAction[],
+  mode: GameMode,
+): boolean {
+  const seen = new Set<number>();
+  for (const action of bidHistory) {
+    if (action.seatIndex >= 0 && action.seatIndex < mode) {
+      seen.add(action.seatIndex);
+    }
+  }
+  return seen.size >= mode;
+}
+
+/**
+ * Resolves the winning bid across all current seat submissions.
+ * [ASSUMED] When two or more players submit the same highest value, the tie is broken
+ * by the earlier submission time (`submittedAtMs`, with `submissionOrder` for sub-ms ties).
+ */
+export function resolveHighestBid(bidHistory: readonly BidAction[]): {
+  highestBid: number | null;
+  highestBidderSeatIndex: number | null;
+} {
+  const latestBySeat = new Map<
+    number,
+    { bid: number | 'skip'; submittedAtMs?: number; order: number }
+  >();
+
+  for (let i = 0; i < bidHistory.length; i += 1) {
+    const entry = bidHistory[i];
+    latestBySeat.set(entry.seatIndex, {
+      bid: entry.bid,
+      submittedAtMs: entry.submittedAtMs,
+      order: entry.submissionOrder ?? i,
+    });
+  }
+
+  let bestSeat: number | null = null;
+  let bestBid: number | null = null;
+  let bestTime: number | undefined;
+  let bestOrder = Number.MAX_SAFE_INTEGER;
+
+  for (const [seatIndex, info] of latestBySeat.entries()) {
+    if (typeof info.bid !== 'number') {
+      continue;
+    }
+    if (bestBid === null || info.bid > bestBid) {
+      bestSeat = seatIndex;
+      bestBid = info.bid;
+      bestTime = info.submittedAtMs;
+      bestOrder = info.order;
+      continue;
+    }
+    if (info.bid === bestBid) {
+      // [ASSUMED] Equal highest bid: earlier submission time wins.
+      const candidateEarlier =
+        info.submittedAtMs !== undefined &&
+        bestTime !== undefined &&
+        info.submittedAtMs !== bestTime
+          ? info.submittedAtMs < bestTime
+          : info.order < bestOrder;
+      if (candidateEarlier) {
+        bestSeat = seatIndex;
+        bestTime = info.submittedAtMs;
+        bestOrder = info.order;
+      }
+    }
+  }
+
+  return {
+    highestBid: bestBid,
+    highestBidderSeatIndex: bestSeat,
+  };
 }
 
 export function getLedSuit(currentTrick: readonly PlayedCard[]): Suit | null {

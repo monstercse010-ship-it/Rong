@@ -65,6 +65,10 @@ export type GamePhase =
 export interface BidAction {
   seatIndex: number;
   bid: number | 'skip';
+  /** Epoch milliseconds when this bid/pass was recorded by the server or caller. */
+  submittedAtMs?: number;
+  /** Monotonic submission sequence within the round for sub-millisecond tie-breaking. */
+  submissionOrder?: number;
 }
 
 export interface PlayedCard {

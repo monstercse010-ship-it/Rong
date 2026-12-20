@@ -123,6 +123,7 @@ describe('WebSocket end-to-end integration tests', () => {
     await human.waitForState((s) => s.seats.every((seat) => seat.kind !== 'empty'));
 
     let lastActedKey = '';
+    let lastBidRoundSent = 0;
     const roundFinished = new Promise<RoomView>((resolve, reject) => {
       const timer = setTimeout(
         () => reject(new Error('Full round did not complete in time')),
@@ -136,19 +137,27 @@ describe('WebSocket end-to-end integration tests', () => {
           return;
         }
 
+        if (state.phase === 'bidding') {
+          if (
+            lastBidRoundSent !== state.roundNumber &&
+            !state.bidHistory.some((b) => b.seatIndex === 0)
+          ) {
+            lastBidRoundSent = state.roundNumber;
+            human.send({
+              type: 'place_bid',
+              bid: state.highestBid === null ? 5 : 'skip',
+            });
+          }
+          return;
+        }
+
         if (state.currentTurnSeatIndex !== 0) return;
 
         const key = `${state.roundNumber}:${state.phase}:${state.trickNumber}:${state.myHand.length}:${state.bidHistory.length}`;
         if (key === lastActedKey) return;
         lastActedKey = key;
 
-        if (state.phase === 'bidding') {
-          if (state.highestBid === null) {
-            human.send({ type: 'place_bid', bid: 5 });
-          } else {
-            human.send({ type: 'place_bid', bid: 'skip' });
-          }
-        } else if (state.phase === 'trump_selection') {
+        if (state.phase === 'trump_selection') {
           human.send({ type: 'select_trump', suit: 'spade' });
         } else if (state.phase === 'playing') {
           const cardId = state.legalCardIds[0];
