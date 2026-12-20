@@ -3,12 +3,15 @@ import { chooseBotCard, chooseBotTrump } from './bot.js';
 import {
   BID_PHASE_MAX_MS,
   HOLD_MS,
+  NUMBER_ONLY_DECISION_MS,
+  NUMBER_ONLY_REDEAL_LIMIT,
   VALID_BIDS,
   canAnyoneStillBid,
   checkMatchWinner,
   computeRoundScore,
   derivePlayerBids,
   determineTrickWinner,
+  findFirstNumberOnlySeat,
   getLegalMoves,
   getSeatBidStatus,
   getTeamForSeat,
@@ -29,6 +32,7 @@ import type {
 } from './types.js';
 
 export type PurePhase =
+  | 'number_only_check'
   | 'bidding'
   | 'trump_selection'
   | 'playing'
@@ -42,6 +46,12 @@ export interface PureMatchState {
   dealerSeatIndex: number;
   hands: Card[][];
   currentTurnSeatIndex: number | null;
+  /** Seat currently offered the 10-second number-only hand decision, or null. */
+  numberOnlySeatIndex?: number | null;
+  /** Epoch ms deadline for the active 10-second number-only decision, or null. */
+  numberOnlyDeadlineMs?: number | null;
+  /** Count of number-only redeals in the current round (max NUMBER_ONLY_REDEAL_LIMIT = 5). */
+  numberOnlyRedealCount?: number;
   /** Epoch ms deadline for the 8-second highest-bid confirmation hold (null until first bid). */
   holdUntil?: number | null;
   /** Epoch ms maximum cap for the bidding phase (BID_PHASE_MAX_MS = 30s). */
@@ -66,7 +76,7 @@ export interface PureMatchState {
 export function createPureMatchState(
   mode: GameMode,
   initialScores: [number, number] = [0, 0],
-  rng: () => number = Math.random,
+  rngOrOptions: (() => number) | StartRoundOptions = Math.random,
 ): PureMatchState {
   const base: PureMatchState = {
     mode,
@@ -75,6 +85,9 @@ export function createPureMatchState(
     dealerSeatIndex: mode - 1,
     hands: [],
     currentTurnSeatIndex: null,
+    numberOnlySeatIndex: null,
+    numberOnlyDeadlineMs: null,
+    numberOnlyRedealCount: 0,
     holdUntil: null,
     bidPhaseDeadlineMs: null,
     highestBid: null,
@@ -98,42 +111,61 @@ export function createPureMatchState(
     matchWinnerTeam: null,
     redealCount: 0,
   };
-  return startPureRound(base, rng);
+  return startPureRound(base, rngOrOptions);
 }
 
 export interface StartRoundOptions {
   rng?: () => number;
   nowMs?: number;
+  decisionMs?: number;
+  hands?: Card[][];
+  preserveRoundAndDealer?: boolean;
+  numberOnlyRedealCount?: number;
 }
 
 export function startPureRound(
   state: PureMatchState,
   rngOrOptions: (() => number) | StartRoundOptions = Math.random,
 ): PureMatchState {
-  const rng =
-    typeof rngOrOptions === 'function'
-      ? rngOrOptions
-      : (rngOrOptions.rng ?? Math.random);
-  const nowMs =
-    typeof rngOrOptions === 'function'
-      ? Date.now()
-      : (rngOrOptions.nowMs ?? Date.now());
+  const opts: StartRoundOptions =
+    typeof rngOrOptions === 'function' ? { rng: rngOrOptions } : rngOrOptions;
+  const rng = opts.rng ?? Math.random;
+  const nowMs = opts.nowMs ?? Date.now();
+  const decisionMs = opts.decisionMs ?? NUMBER_ONLY_DECISION_MS;
 
-  const nextDealer =
-    state.roundNumber === 0 && state.redealCount === 0
+  const preserveRoundAndDealer = opts.preserveRoundAndDealer ?? false;
+  const nextDealer = preserveRoundAndDealer
+    ? state.dealerSeatIndex
+    : state.roundNumber === 0 && state.redealCount === 0
       ? state.mode - 1
       : (state.dealerSeatIndex + 1) % state.mode;
+  const nextRoundNumber = preserveRoundAndDealer
+    ? state.roundNumber
+    : state.roundNumber + 1;
+  const numberOnlyRedealCount = opts.numberOnlyRedealCount ?? 0;
+
+  const hands = opts.hands
+    ? opts.hands.map((hand) => [...hand])
+    : dealHands(state.mode, rng);
+
+  const firstNumberOnlySeat =
+    numberOnlyRedealCount < NUMBER_ONLY_REDEAL_LIMIT
+      ? findFirstNumberOnlySeat(hands, 0)
+      : null;
+  const inNumberOnlyCheck = firstNumberOnlySeat !== null;
 
   return {
     ...state,
-    phase: 'bidding',
-    roundNumber: state.roundNumber + 1,
+    phase: inNumberOnlyCheck ? 'number_only_check' : 'bidding',
+    roundNumber: nextRoundNumber,
     dealerSeatIndex: nextDealer,
-    hands: dealHands(state.mode, rng),
-    // Simultaneous bidding: all seats can bid/pass concurrently until hold expires, all submit, or 30s cap.
-    currentTurnSeatIndex: null,
+    hands,
+    currentTurnSeatIndex: inNumberOnlyCheck ? firstNumberOnlySeat : null,
+    numberOnlySeatIndex: firstNumberOnlySeat,
+    numberOnlyDeadlineMs: inNumberOnlyCheck ? nowMs + decisionMs : null,
+    numberOnlyRedealCount,
     holdUntil: null,
-    bidPhaseDeadlineMs: nowMs + BID_PHASE_MAX_MS,
+    bidPhaseDeadlineMs: inNumberOnlyCheck ? null : nowMs + BID_PHASE_MAX_MS,
     highestBid: null,
     highestBidderSeatIndex: null,
     bidHistory: [],
@@ -151,6 +183,120 @@ export function startPureRound(
     lastTrickVoided: false,
     teamTricks: [0, 0],
   };
+}
+
+export interface NumberOnlyDecisionOptions {
+  rng?: () => number;
+  nowMs?: number;
+  decisionMs?: number;
+  nextHands?: Card[][];
+}
+
+function advanceNumberOnlyWindowOrStartBidding(
+  state: PureMatchState,
+  completedSeatIndex: number,
+  nowMs: number,
+  decisionMs: number,
+): PureMatchState {
+  const nextSeat = findFirstNumberOnlySeat(state.hands, completedSeatIndex + 1);
+  if (nextSeat !== null) {
+    return {
+      ...state,
+      phase: 'number_only_check',
+      currentTurnSeatIndex: nextSeat,
+      numberOnlySeatIndex: nextSeat,
+      numberOnlyDeadlineMs: nowMs + decisionMs,
+      bidPhaseDeadlineMs: null,
+    };
+  }
+  return {
+    ...state,
+    phase: 'bidding',
+    currentTurnSeatIndex: null,
+    numberOnlySeatIndex: null,
+    numberOnlyDeadlineMs: null,
+    bidPhaseDeadlineMs: nowMs + BID_PHASE_MAX_MS,
+  };
+}
+
+export function applyPureNumberOnlyDecision(
+  state: PureMatchState,
+  seatIndex: number,
+  decision: 'dismiss' | 'cancel',
+  options: NumberOnlyDecisionOptions = {},
+): PureMatchState {
+  if (state.phase !== 'number_only_check') {
+    throw new Error('Not in number-only hand decision window.');
+  }
+  if (state.numberOnlySeatIndex !== seatIndex) {
+    throw new Error('Only the player with the number-only hand can decide.');
+  }
+
+  const rng = options.rng ?? Math.random;
+  const nowMs = options.nowMs ?? Date.now();
+  const decisionMs = options.decisionMs ?? NUMBER_ONLY_DECISION_MS;
+
+  if (state.numberOnlyDeadlineMs != null && nowMs >= state.numberOnlyDeadlineMs) {
+    throw new Error('Number-only decision window has expired.');
+  }
+
+  if (decision === 'cancel') {
+    return advanceNumberOnlyWindowOrStartBidding(
+      state,
+      seatIndex,
+      nowMs,
+      decisionMs,
+    );
+  }
+
+  const voidSummary: RoundSummary = {
+    roundNumber: state.roundNumber,
+    voidReason: 'number_only_dismissed',
+    skipReason: null,
+    bidderSeatIndex: seatIndex,
+    biddingTeam: null,
+    bidAmount: null,
+    trumpSuit: null,
+    teamTricks: [0, 0],
+    bidMet: null,
+    scoreDeltas: [0, 0],
+    teamTotalsAfter: [...state.teamScores] as [number, number],
+    lastTrickVoided: false,
+  };
+
+  const nextNumberOnlyRedealCount = (state.numberOnlyRedealCount ?? 0) + 1;
+  const voidedState: PureMatchState = {
+    ...state,
+    roundHistory: [...state.roundHistory, voidSummary],
+    redealCount: state.redealCount + 1,
+    numberOnlyRedealCount: nextNumberOnlyRedealCount,
+  };
+
+  return startPureRound(voidedState, {
+    rng,
+    nowMs,
+    decisionMs,
+    hands: options.nextHands,
+    preserveRoundAndDealer: true,
+    numberOnlyRedealCount: nextNumberOnlyRedealCount,
+  });
+}
+
+export function applyPureNumberOnlyTimeout(
+  state: PureMatchState,
+  options: Omit<NumberOnlyDecisionOptions, 'rng' | 'nextHands'> = {},
+): PureMatchState {
+  if (state.phase !== 'number_only_check' || state.numberOnlySeatIndex == null) {
+    throw new Error('No active number-only decision window.');
+  }
+  const nowMs = options.nowMs ?? Date.now();
+  const decisionMs = options.decisionMs ?? NUMBER_ONLY_DECISION_MS;
+  return advanceNumberOnlyWindowOrStartBidding(
+    state,
+    state.numberOnlySeatIndex,
+    nowMs,
+    decisionMs,
+  );
 }
 
 export interface ApplyPureBidOptions {

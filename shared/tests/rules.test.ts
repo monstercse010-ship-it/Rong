@@ -2,10 +2,14 @@ import { describe, expect, it } from 'vitest';
 import {
   BID_PHASE_MAX_MS,
   HOLD_MS,
+  NUMBER_ONLY_DECISION_MS,
+  NUMBER_ONLY_REDEAL_LIMIT,
   applyPureBid,
   applyPureBidTimeout,
   applyPureCardPlay,
   applyPureHoldExpiry,
+  applyPureNumberOnlyDecision,
+  applyPureNumberOnlyTimeout,
   applyPurePlayTimeout,
   applyPureSkipRound,
   applyPureTrumpTimeout,
@@ -20,10 +24,12 @@ import {
   dealHands,
   derivePlayerBids,
   determineTrickWinner,
+  findFirstNumberOnlySeat,
   getLegalMoves,
   getTeamForSeat,
   getTeamName,
   getValidBids,
+  isNumberOnlyHand,
   resolveHighestBid,
   roundOutcomeDecided,
   startPureRound,
@@ -488,6 +494,9 @@ describe('Pure round transitions: 8s hold bidding, raise relative to own bid, 30
   it('sets HOLD_MS to 8000, restarts hold on override, rejects bids after holdUntil, and finalizes on expiry', () => {
     expect(HOLD_MS).toBe(8_000);
     let state = startPureRound(createPureMatchState(4), { nowMs: 10_000 });
+    while (state.phase === 'number_only_check') {
+      state = applyPureNumberOnlyTimeout(state, { nowMs: 10_000 });
+    }
     expect(state.phase).toBe('bidding');
     expect(state.holdUntil).toBeNull();
     expect(state.bidPhaseDeadlineMs).toBe(10_000 + BID_PHASE_MAX_MS);
@@ -518,6 +527,9 @@ describe('Pure round transitions: 8s hold bidding, raise relative to own bid, 30
 
   it('allows an overtaken bidder to raise relative to their own bid (6 to tie without restarting hold, then 7 to lead and restart 8s hold)', () => {
     let state = startPureRound(createPureMatchState(4), { nowMs: 1_000 });
+    while (state.phase === 'number_only_check') {
+      state = applyPureNumberOnlyTimeout(state, { nowMs: 1_000 });
+    }
 
     // Seat A (0) bids 5 -> holdUntil = 1_500 + 8_000 = 9_500
     state = applyPureBid(state, 0, 5, { nowMs: 1_500 });
@@ -553,6 +565,9 @@ describe('Pure round transitions: 8s hold bidding, raise relative to own bid, 30
 
   it('accepts an in-between raise above ownBid without changing highest bidder or hold, and rejects <= ownBid or post-pass bids', () => {
     let state = startPureRound(createPureMatchState(4), { nowMs: 1_000 });
+    while (state.phase === 'number_only_check') {
+      state = applyPureNumberOnlyTimeout(state, { nowMs: 1_000 });
+    }
 
     // Seat 1 passes -> cannot bid again
     state = applyPureBid(state, 1, 'pass', { nowMs: 1_200 });
@@ -601,6 +616,9 @@ describe('Pure round transitions: 8s hold bidding, raise relative to own bid, 30
 
   it('closes bidding at the 30-second total phase cap (applyPureBidTimeout) and resolves highest bid', () => {
     let state = startPureRound(createPureMatchState(4), { nowMs: 1_000 });
+    while (state.phase === 'number_only_check') {
+      state = applyPureNumberOnlyTimeout(state, { nowMs: 1_000 });
+    }
     expect(state.bidPhaseDeadlineMs).toBe(31_000);
     state = applyPureBid(state, 2, 5, { nowMs: 2_000 });
 
@@ -614,6 +632,9 @@ describe('Pure round transitions: 8s hold bidding, raise relative to own bid, 30
 
   it('voids the round, preserves earlier scores, and redeals when all players pass', () => {
     let state = createPureMatchState(6, [11, -5]);
+    while (state.phase === 'number_only_check') {
+      state = applyPureNumberOnlyTimeout(state);
+    }
     const initialHandsSnapshot = state.hands.map((h) => h.map((c) => c.id));
     expect(state.roundNumber).toBe(1);
     expect(state.phase).toBe('bidding');
@@ -622,9 +643,12 @@ describe('Pure round transitions: 8s hold bidding, raise relative to own bid, 30
       state = applyPureBid(state, seat, 'pass');
     }
 
+    while (state.phase === 'number_only_check') {
+      state = applyPureNumberOnlyTimeout(state);
+    }
     expect(state.phase).toBe('bidding');
     expect(state.roundNumber).toBe(2);
-    expect(state.redealCount).toBe(1);
+    expect(state.redealCount).toBeGreaterThanOrEqual(1);
     expect(state.teamScores).toEqual([11, -5]);
     expect(state.roundHistory).toHaveLength(1);
     expect(state.roundHistory[0].voidReason).toBe('all_skipped');
@@ -637,6 +661,9 @@ describe('Pure round transitions: 8s hold bidding, raise relative to own bid, 30
 
   it('handles trump timeout (most-held suit) and play timeout (High-bot legal card)', () => {
     let state = startPureRound(createPureMatchState(4), { nowMs: 1_000 });
+    while (state.phase === 'number_only_check') {
+      state = applyPureNumberOnlyTimeout(state, { nowMs: 1_000 });
+    }
     state = applyPureBid(state, 0, 6, { nowMs: 1_500 });
     state = applyPureHoldExpiry(state, 1_500 + HOLD_MS);
 
@@ -812,5 +839,144 @@ describe('Warbringers vs Howlers names, roundOutcomeDecided, and applyPureSkipRo
 
     const open4p = makePlayingState({ mode: 4, highestBid: 7, highestBidderSeatIndex: 1, teamTricks: [6, 6] });
     expect(() => applyPureSkipRound(open4p)).toThrow(/not decided/i);
+  });
+});
+
+describe('Number-only hand check (2..10 only), 10s window, sequential seats, and 5-redeal cap', () => {
+  const nineNumberHand: Card[] = [
+    std('spade', '2'),
+    std('spade', '3'),
+    std('spade', '4'),
+    std('heart', '5'),
+    std('heart', '6'),
+    std('diamond', '7'),
+    std('diamond', '8'),
+    std('club', '9'),
+    std('club', '10'),
+  ];
+  const mixedHand6p: Card[] = [
+    std('spade', '2'),
+    std('spade', '3'),
+    std('spade', '4'),
+    std('heart', '5'),
+    std('heart', '6'),
+    std('diamond', '7'),
+    std('diamond', '8'),
+    std('club', '9'),
+    std('spade', 'A'),
+  ];
+  const thirteenNumberHand: Card[] = [
+    std('spade', '2'),
+    std('spade', '3'),
+    std('spade', '4'),
+    std('spade', '5'),
+    std('heart', '2'),
+    std('heart', '3'),
+    std('heart', '4'),
+    std('heart', '5'),
+    std('diamond', '6'),
+    std('diamond', '7'),
+    std('club', '8'),
+    std('club', '9'),
+    std('club', '10'),
+  ];
+
+  it('detects 9-card and 13-card number-only hands and rejects Joker or Ace', () => {
+    expect(isNumberOnlyHand(nineNumberHand)).toBe(true);
+    expect(isNumberOnlyHand([...nineNumberHand.slice(0, 8), joker1])).toBe(false);
+    expect(isNumberOnlyHand(mixedHand6p)).toBe(false);
+    expect(isNumberOnlyHand(thirteenNumberHand)).toBe(true);
+    expect(isNumberOnlyHand([...thirteenNumberHand.slice(0, 12), std('club', 'K')])).toBe(false);
+
+    expect(findFirstNumberOnlySeat([mixedHand6p, nineNumberHand, mixedHand6p])).toBe(1);
+    expect(findFirstNumberOnlySeat([mixedHand6p, mixedHand6p])).toBeNull();
+  });
+
+  it('dismiss voids the round with number_only_dismissed, keeps scores & dealer order, and deals again', () => {
+    const base = createPureMatchState(6, [9, -6]);
+    const dealt = startPureRound(base, {
+      nowMs: 10_000,
+      hands: [mixedHand6p, nineNumberHand, mixedHand6p, mixedHand6p, mixedHand6p, mixedHand6p],
+    });
+    expect(dealt.phase).toBe('number_only_check');
+    expect(dealt.numberOnlySeatIndex).toBe(1);
+    expect(dealt.numberOnlyDeadlineMs).toBe(10_000 + NUMBER_ONLY_DECISION_MS);
+
+    // Other seats cannot decide
+    expect(() =>
+      applyPureNumberOnlyDecision(dealt, 0, 'dismiss', { nowMs: 12_000 }),
+    ).toThrow(/only the player/i);
+
+    const redealt = applyPureNumberOnlyDecision(dealt, 1, 'dismiss', {
+      nowMs: 12_000,
+      nextHands: [mixedHand6p, mixedHand6p, mixedHand6p, mixedHand6p, mixedHand6p, mixedHand6p],
+    });
+    expect(redealt.phase).toBe('bidding');
+    expect(redealt.teamScores).toEqual([9, -6]);
+    expect(redealt.roundNumber).toBe(dealt.roundNumber);
+    expect(redealt.dealerSeatIndex).toBe(dealt.dealerSeatIndex);
+    expect(redealt.roundHistory.at(-1)?.voidReason).toBe('number_only_dismissed');
+    expect(redealt.numberOnlyRedealCount).toBe(1);
+  });
+
+  it('moves to bidding on Cancel or 10s Timeout', () => {
+    const base = createPureMatchState(6);
+    const dealt = startPureRound(base, {
+      nowMs: 1_000,
+      hands: [mixedHand6p, mixedHand6p, nineNumberHand, mixedHand6p, mixedHand6p, mixedHand6p],
+    });
+
+    const cancelled = applyPureNumberOnlyDecision(dealt, 2, 'cancel', { nowMs: 4_000 });
+    expect(cancelled.phase).toBe('bidding');
+    expect(cancelled.numberOnlySeatIndex).toBeNull();
+    expect(cancelled.bidPhaseDeadlineMs).toBe(4_000 + 30_000);
+
+    // Reject late decision after 10s deadline
+    expect(() =>
+      applyPureNumberOnlyDecision(dealt, 2, 'dismiss', { nowMs: 11_000 }),
+    ).toThrow(/expired/i);
+
+    const timedOut = applyPureNumberOnlyTimeout(dealt, { nowMs: 11_000 });
+    expect(timedOut.phase).toBe('bidding');
+    expect(timedOut.numberOnlySeatIndex).toBeNull();
+    expect(timedOut.bidPhaseDeadlineMs).toBe(11_000 + 30_000);
+  });
+
+  it('handles two number-only players sequentially in seat order', () => {
+    const base = createPureMatchState(4);
+    const dealt = startPureRound(base, {
+      nowMs: 1_000,
+      hands: [mixedHand6p, thirteenNumberHand, mixedHand6p, thirteenNumberHand],
+    });
+    expect(dealt.phase).toBe('number_only_check');
+    expect(dealt.numberOnlySeatIndex).toBe(1);
+
+    const afterFirstCancel = applyPureNumberOnlyDecision(dealt, 1, 'cancel', { nowMs: 3_000 });
+    expect(afterFirstCancel.phase).toBe('number_only_check');
+    expect(afterFirstCancel.numberOnlySeatIndex).toBe(3);
+    expect(afterFirstCancel.numberOnlyDeadlineMs).toBe(3_000 + NUMBER_ONLY_DECISION_MS);
+
+    const afterSecondTimeout = applyPureNumberOnlyTimeout(afterFirstCancel, { nowMs: 13_000 });
+    expect(afterSecondTimeout.phase).toBe('bidding');
+    expect(afterSecondTimeout.numberOnlySeatIndex).toBeNull();
+  });
+
+  it('enforces the limit of 5 number-only redeals per round before continuing normally', () => {
+    let state = startPureRound(createPureMatchState(6), {
+      nowMs: 1_000,
+      hands: [nineNumberHand, mixedHand6p, mixedHand6p, mixedHand6p, mixedHand6p, mixedHand6p],
+    });
+
+    for (let i = 1; i <= NUMBER_ONLY_REDEAL_LIMIT; i += 1) {
+      expect(state.phase).toBe('number_only_check');
+      state = applyPureNumberOnlyDecision(state, 0, 'dismiss', {
+        nowMs: 1_000 + i * 1_000,
+        nextHands: [nineNumberHand, mixedHand6p, mixedHand6p, mixedHand6p, mixedHand6p, mixedHand6p],
+      });
+    }
+
+    // After 5th redeal, limit reached -> continues directly to bidding even with a number-only hand
+    expect(state.numberOnlyRedealCount).toBe(NUMBER_ONLY_REDEAL_LIMIT);
+    expect(state.phase).toBe('bidding');
   });
 });

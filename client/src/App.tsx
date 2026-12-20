@@ -34,6 +34,7 @@ export function App() {
     selectTrump,
     playCard,
     skipRound,
+    decideNumberOnly,
     nextRound,
     playAgain,
     leaveRoom,
@@ -239,6 +240,7 @@ export function App() {
           onSelectTrump={selectTrump}
           onPlayCard={playCard}
           onSkipRound={skipRound}
+          onNumberOnlyDecision={decideNumberOnly}
           onOpenLeaderboard={() => setLeaderboardOpen(true)}
           onOpenRules={() => setRulesOpen(true)}
           onLeaveRoom={() => {

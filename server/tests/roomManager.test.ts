@@ -1,12 +1,34 @@
 import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 import type { WebSocket } from 'ws';
-import { RANK_VALUES, chooseBotTrump, getLegalMoves, roundOutcomeDecided, type Card, type ServerMessage } from '@rong/shared';
+import { NUMBER_ONLY_DECISION_MS, RANK_VALUES, chooseBotTrump, getLegalMoves, roundOutcomeDecided, type Card, type RoomView, type ServerMessage } from '@rong/shared';
 import {
   BOT_BID_DELAY_MS,
   BOT_MOVE_DELAY_MS,
   RoomManager,
   TRICK_PAUSE_MS,
 } from '../src/roomManager.js';
+
+const stdCard = (suit: 'spade' | 'heart' | 'diamond' | 'club', rank: '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | 'J' | 'Q' | 'K' | 'A'): Card => ({
+  id: `${suit}-${rank}`,
+  kind: 'standard',
+  suit,
+  rank,
+});
+
+function skipAnyNumberOnly(mgr: RoomManager, players: Array<{ ws: WebSocket; lastState: () => RoomView | undefined }>) {
+  for (let i = 0; i < 6; i += 1) {
+    const st = players[0].lastState();
+    if (!st || st.phase !== 'number_only_check' || st.numberOnlySeatIndex == null) {
+      break;
+    }
+    const actor = players[st.numberOnlySeatIndex];
+    if (actor) {
+      mgr.handleMessage(actor.ws, { type: 'number_only_decision', decision: 'cancel' });
+    } else {
+      vi.advanceTimersByTime(NUMBER_ONLY_DECISION_MS + 50);
+    }
+  }
+}
 
 function createMockWs() {
   const sent: ServerMessage[] = [];
@@ -118,6 +140,7 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
     mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, [p0, p1, p2, p3]);
 
     // No hand leaks: every player sees their own 13 cards and disjoint IDs
     const s0 = p0.lastState()!;
@@ -172,6 +195,7 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
     mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, [p0, p1, p2, p3]);
 
     // P0 bids 5 -> starts 8s holdUntil; no override arrives -> server closes bidding on holdUntil expiry without client message
     mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 5 });
@@ -206,6 +230,7 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
     mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, [p0, p1, p2, p3]);
 
     // P2 bids 6 -> P1 immediately submits equal first bid 6 -> arrival order gives P2 (seq 0) the lead, holdUntil unchanged
     mgr.handleMessage(p2.ws, { type: 'place_bid', bid: 6 });
@@ -258,6 +283,7 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
     mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, [p0, p1, p2, p3]);
 
     // P0 bids 5 -> P1 overrides with 6 -> P2 & P3 pass
     mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 5 });
@@ -338,6 +364,7 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
     mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, [p0, p1, p2, p3]);
 
     mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 5 });
     mgr.handleMessage(p1.ws, { type: 'place_bid', bid: 'skip' });
@@ -445,6 +472,7 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(players[2].ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
     mgr.handleMessage(players[3].ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
     mgr.handleMessage(players[0].ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, players);
 
     mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: bidAmount });
     mgr.handleMessage(players[1].ws, { type: 'place_bid', bid: 'skip' });
@@ -572,5 +600,85 @@ describe('Server RoomManager unit tests', () => {
     expect(afterSkip.teamScores).toEqual([-9, 0]);
     expect(afterSkip.lastRoundSummary?.skipReason).toBe('Skipped (bid cannot be met)');
     expect(afterSkip.lastRoundSummary?.scoreDeltas).toEqual([-9, 0]);
+  });
+
+  it('runs a 10s server-side number-only decision window, restricts dismiss to affected seat, rejects late dismiss, keeps hands private, and continues for bots', () => {
+    const numberHand6: Card[] = [
+      stdCard('spade', '2'),
+      stdCard('spade', '3'),
+      stdCard('spade', '4'),
+      stdCard('heart', '5'),
+      stdCard('heart', '6'),
+      stdCard('diamond', '7'),
+      stdCard('diamond', '8'),
+      stdCard('club', '9'),
+      stdCard('club', '10'),
+    ];
+    const mixedHand6: Card[] = [
+      stdCard('spade', '2'),
+      stdCard('spade', '3'),
+      stdCard('spade', '4'),
+      stdCard('heart', '5'),
+      stdCard('heart', '6'),
+      stdCard('diamond', '7'),
+      stdCard('diamond', '8'),
+      stdCard('club', '9'),
+      stdCard('spade', 'A'),
+    ];
+
+    let dealCount = 0;
+    const mgr = new RoomManager({
+      dealHandsFn: () => {
+        dealCount += 1;
+        // Deal 1: Seat 1 has number-only hand; Deal 2 (after dismiss): Seat 2 (bot) has number-only hand
+        if (dealCount === 1) {
+          return [mixedHand6, numberHand6, mixedHand6, mixedHand6, mixedHand6, mixedHand6];
+        }
+        return [mixedHand6, mixedHand6, numberHand6, mixedHand6, mixedHand6, mixedHand6];
+      },
+    });
+
+    const host = createMockWs();
+    const guest = createMockWs();
+    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 6 });
+    const code = host.lastState()!.roomCode;
+    mgr.handleMessage(guest.ws, { type: 'join_room', roomCode: code, playerName: 'Nadia' });
+    mgr.handleMessage(host.ws, { type: 'fill_bots', botDifficulty: 'medium' });
+    mgr.handleMessage(host.ws, { type: 'start_match' });
+
+    // Seat 1 (Nadia) has number-only hand
+    const hostView1 = host.lastState()!;
+    const guestView1 = guest.lastState()!;
+    expect(hostView1.phase).toBe('number_only_check');
+    expect(hostView1.numberOnlySeatIndex).toBe(1);
+    expect(hostView1.turnDeadline?.phase).toBe('number_only_check');
+    expect(hostView1.turnDeadline?.durationMs).toBe(10_000);
+    expect(hostView1.statusMessage).toContain('Waiting for Nadia to decide on a new deal');
+
+    // Privacy check: host's view only contains host's own hand and zero card IDs from Nadia's hand
+    const nadiaIds = new Set(guestView1.myHand.map((c) => c.id));
+    expect(hostView1.myHand).toEqual(mixedHand6);
+    expect(hostView1.myHand.every((c) => !nadiaIds.has(c.id) || mixedHand6.some((m) => m.id === c.id))).toBe(true);
+    expect(hostView1.statusMessage).not.toMatch(/spade|heart|diamond|club|joker/i);
+
+    // Other player (host at seat 0) cannot dismiss
+    mgr.handleMessage(host.ws, { type: 'number_only_decision', decision: 'dismiss' });
+    expect(host.errors().at(-1)).toMatch(/only the player/i);
+    expect(guest.lastState()!.phase).toBe('number_only_check');
+
+    // Affected player (Nadia at seat 1) dismisses -> redeals; Deal 2 gives Seat 2 (bot) a number-only hand
+    mgr.handleMessage(guest.ws, { type: 'number_only_decision', decision: 'dismiss' });
+    const afterDismiss = host.lastState()!;
+    expect(afterDismiss.phase).toBe('number_only_check');
+    expect(afterDismiss.numberOnlySeatIndex).toBe(2);
+    expect(afterDismiss.roundHistory.at(-1)?.voidReason).toBe('number_only_dismissed');
+
+    // Late decision after 10s window is rejected; server timer moves bot seat into bidding
+    vi.advanceTimersByTime(10_050);
+    expect(host.lastState()!.phase).toBe('bidding');
+
+    // Calling number_only_decision once window expired / bidding started is rejected
+    mgr.handleMessage(guest.ws, { type: 'number_only_decision', decision: 'dismiss' });
+    expect(guest.errors().at(-1)).toMatch(/not currently in a number-only/i);
   });
 });

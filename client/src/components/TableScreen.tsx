@@ -31,7 +31,7 @@ import {
   type DealAnimationConfig,
 } from '../utils/dealing';
 import { Card, CardBack, SUIT_META } from './Card';
-import { AvatarPickerDialog, SkipRoundDialog } from './Modals';
+import { AvatarPickerDialog, NumberOnlyDecisionDialog, SkipRoundDialog } from './Modals';
 import { SoundBar } from './SoundBar';
 import { AvatarGraphic } from '../utils/avatars';
 import { TEAM_COLORS, getTeamColor, getTeamName } from '../theme/teams';
@@ -201,6 +201,18 @@ function formatStatusLine(
   const activeName =
     activeIdx === mySeatIndex ? 'You' : (activeSeat?.name ?? 'Player');
 
+  if (room.phase === 'number_only_check') {
+    const decisionSeatIdx = room.numberOnlySeatIndex ?? room.currentTurnSeatIndex;
+    const decisionSeat =
+      decisionSeatIdx !== null && decisionSeatIdx !== undefined
+        ? room.seats[decisionSeatIdx]
+        : undefined;
+    if (decisionSeatIdx === mySeatIndex) {
+      return `Number-only hand — decide within ${secondsLeft} s`;
+    }
+    const targetName = decisionSeat?.name ?? 'Player';
+    return `Waiting for ${targetName} to decide on a new deal (${secondsLeft} s)`;
+  }
   if (room.phase === 'playing' && activeSeat) {
     return activeIdx === mySeatIndex
       ? 'Your turn — tap a card to play'
@@ -340,6 +352,7 @@ interface TableScreenProps {
   onSelectTrump: (suit: Suit) => void;
   onPlayCard: (cardId: string) => void;
   onSkipRound?: () => void;
+  onNumberOnlyDecision?: (decision: 'dismiss' | 'cancel') => void;
   onOpenLeaderboard: () => void;
   onOpenRules: () => void;
   onLeaveRoom: () => void;
@@ -357,6 +370,7 @@ export function TableScreen({
   onSelectTrump,
   onPlayCard,
   onSkipRound,
+  onNumberOnlyDecision,
   onOpenLeaderboard,
   onOpenRules,
   onLeaveRoom,
@@ -1287,6 +1301,7 @@ export function TableScreen({
           {statusLineText}
           {!isDealing &&
           !isHoldActive &&
+          room.phase !== 'number_only_check' &&
           (isMyTurn || canBidNow) &&
           activeDeadline
             ? ` (${secondsLeft}s)`
@@ -1496,6 +1511,18 @@ export function TableScreen({
           onClose={() => setSkipDialogOpen(false)}
         />
       )}
+
+      <NumberOnlyDecisionDialog
+        open={
+          !isDealing &&
+          room.phase === 'number_only_check' &&
+          room.numberOnlySeatIndex === mySeatIndex
+        }
+        secondsLeft={secondsLeft}
+        handSize={room.myHand.length > 0 ? room.myHand.length : room.mode === 6 ? 9 : 13}
+        onDismiss={() => onNumberOnlyDecision?.('dismiss')}
+        onCancel={() => onNumberOnlyDecision?.('cancel')}
+      />
     </div>
   );
 }

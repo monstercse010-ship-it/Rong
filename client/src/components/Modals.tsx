@@ -150,6 +150,8 @@ export function RoundResultDialog({
 
       {summary.voidReason === 'all_skipped' ? (
         <p>Everyone passed during bidding. Round was void and cards were redealt.</p>
+      ) : summary.voidReason === 'number_only_dismissed' ? (
+        <p>Void (number-only hand, dismissed). Cards were redealt.</p>
       ) : (
         <>
           <p>
@@ -405,10 +407,12 @@ export function LeaderboardDialog({
                     <td>
                       {r.voidReason === 'all_skipped'
                         ? 'Void (All Pass)'
-                        : `${getTeamName((r.biddingTeam ?? 0) as TeamId)} · ${r.bidAmount} ${r.trumpSuit ? SUIT_META[r.trumpSuit].symbol : ''}`}
+                        : r.voidReason === 'number_only_dismissed'
+                          ? 'Void (number-only hand, dismissed)'
+                          : `${getTeamName((r.biddingTeam ?? 0) as TeamId)} · ${r.bidAmount} ${r.trumpSuit ? SUIT_META[r.trumpSuit].symbol : ''}`}
                     </td>
                     <td>
-                      {r.voidReason === 'all_skipped'
+                      {r.voidReason !== null
                         ? '—'
                         : `${r.teamTricks[0]}–${r.teamTricks[1]}`}
                     </td>
@@ -744,6 +748,82 @@ export function SkipRoundDialog({
           }}
         >
           Confirm Skip
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+interface NumberOnlyDecisionDialogProps {
+  open: boolean;
+  secondsLeft: number;
+  handSize: number;
+  onDismiss: () => void;
+  onCancel: () => void;
+}
+
+export function NumberOnlyDecisionDialog({
+  open,
+  secondsLeft,
+  handSize,
+  onDismiss,
+  onCancel,
+}: NumberOnlyDecisionDialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="number-only-title"
+      {...({ closedby: 'none' } as Record<string, string>)}
+      onCancel={(e) => {
+        e.preventDefault();
+        onCancel();
+      }}
+    >
+      <div className="dialog-header">
+        <h1 id="number-only-title">Number-Only Hand</h1>
+        <span
+          className="room-code-pill"
+          data-testid="number-only-countdown"
+        >
+          {secondsLeft} s
+        </span>
+      </div>
+      <p>
+        All {handSize} cards in your hand are number cards (2 to 10, with no
+        A, K, Q, J, or Joker). Dismiss this deal for a new hand within{' '}
+        <strong>{secondsLeft} s</strong>?
+      </p>
+      <div
+        style={{
+          display: 'flex',
+          flexWrap: 'wrap',
+          justifyContent: 'flex-end',
+          gap: '0.6rem',
+          marginBlockStart: '1rem',
+        }}
+      >
+        <button type="button" className="btn" onClick={onCancel}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="btn btn-primary"
+          autoFocus
+          onClick={onDismiss}
+        >
+          Dismiss and deal again
         </button>
       </div>
     </dialog>

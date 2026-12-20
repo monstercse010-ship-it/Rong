@@ -279,6 +279,13 @@ export function useGameSocket() {
     send({ type: 'skipRound' });
   }, [send]);
 
+  const decideNumberOnly = useCallback(
+    (decision: 'dismiss' | 'cancel') => {
+      send({ type: 'number_only_decision', decision });
+    },
+    [send],
+  );
+
   const nextRound = useCallback(() => {
     send({ type: 'next_round' });
   }, [send]);
@@ -310,6 +317,7 @@ export function useGameSocket() {
     selectTrump,
     playCard,
     skipRound,
+    decideNumberOnly,
     nextRound,
     playAgain,
     leaveRoom,

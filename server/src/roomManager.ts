@@ -3,12 +3,15 @@ import type { WebSocket } from 'ws';
 import {
   BID_PHASE_MAX_MS,
   HOLD_MS,
+  NUMBER_ONLY_DECISION_MS,
   PLAY_TURN_MS,
   TRUMP_SELECTION_MS,
   applyPureBid,
   applyPureBidTimeout,
   applyPureCardPlay,
   applyPureHoldExpiry,
+  applyPureNumberOnlyDecision,
+  applyPureNumberOnlyTimeout,
   applyPurePlayTimeout,
   applyPureSkipRound,
   applyPureTrumpChoice,
@@ -24,6 +27,7 @@ import {
   getTotalTricksPerRound,
   startPureRound,
   type BotDifficulty,
+  type Card,
   type ClientMessage,
   type GameMode,
   type GamePhase,
@@ -80,8 +84,10 @@ export interface RoomManagerOptions {
   botDelayMs?: number;
   botBidDelayMs?: number;
   bidHoldMs?: number;
+  numberOnlyDecisionMs?: number;
   trickPauseMs?: number;
   redealPauseMs?: number;
+  dealHandsFn?: (mode: GameMode) => Card[][];
 }
 
 function parseDelayEnv(raw: string | undefined, fallback: number): number {
@@ -106,8 +112,10 @@ export class RoomManager {
   private botBidDelayMs: number;
   private hasCustomBotBidDelay: boolean;
   private bidHoldMs: number;
+  private numberOnlyDecisionMs: number;
   private trickPauseMs: number;
   private redealPauseMs: number;
+  private dealHandsFn?: (mode: GameMode) => Card[][];
 
   constructor(options?: RoomManagerOptions) {
     this.onMatchComplete = options?.onMatchComplete;
@@ -120,8 +128,11 @@ export class RoomManager {
       options?.botBidDelayMs ??
       (options?.botDelayMs !== undefined ? options.botDelayMs : BOT_BID_DELAY_MS);
     this.bidHoldMs = options?.bidHoldMs ?? BID_HOLD_MS;
+    this.numberOnlyDecisionMs =
+      options?.numberOnlyDecisionMs ?? NUMBER_ONLY_DECISION_MS;
     this.trickPauseMs = options?.trickPauseMs ?? TRICK_PAUSE_MS;
     this.redealPauseMs = options?.redealPauseMs ?? DEFAULT_REDEAL_PAUSE_MS;
+    this.dealHandsFn = options?.dealHandsFn;
   }
 
   handleDisconnect(ws: WebSocket): void {
@@ -181,6 +192,9 @@ export class RoomManager {
         break;
       case 'start_match':
         this.startMatch(ws);
+        break;
+      case 'number_only_decision':
+        this.handleNumberOnlyDecision(ws, msg.decision);
         break;
       case 'place_bid':
         this.handlePlaceBid(ws, msg.bid);
@@ -584,11 +598,18 @@ export class RoomManager {
     }
 
     this.clearTimers(room);
-    const initialMatch = createPureMatchState(room.mode);
+    const initialMatch = createPureMatchState(room.mode, [0, 0], {
+      nowMs: Date.now(),
+      decisionMs: this.numberOnlyDecisionMs,
+      hands: this.dealHandsFn?.(room.mode),
+    });
     room.match = initialMatch;
     room.lastRoundSummary = null;
     room.phase = initialMatch.phase;
-    room.statusMessage = `Round ${initialMatch.roundNumber} dealt! All players may bid (5–9) or Pass.`;
+    room.statusMessage =
+      initialMatch.phase === 'number_only_check'
+        ? `Waiting for ${room.seats[initialMatch.numberOnlySeatIndex!].name} to decide on a new deal.`
+        : `Round ${initialMatch.roundNumber} dealt! All players may bid (5–9) or Pass.`;
 
     this.scheduleTurn(room);
     this.broadcastState(room);
@@ -627,10 +648,81 @@ export class RoomManager {
     }
 
     this.clearTimers(room);
-    room.match = startPureRound(room.match);
+    room.match = startPureRound(room.match, {
+      nowMs: Date.now(),
+      decisionMs: this.numberOnlyDecisionMs,
+      hands: this.dealHandsFn?.(room.mode),
+    });
     room.phase = room.match.phase;
     room.lastRoundSummary = null;
-    room.statusMessage = `Round ${room.match.roundNumber} dealt! All players may bid (5–9) or Pass.`;
+    room.statusMessage =
+      room.match.phase === 'number_only_check'
+        ? `Waiting for ${room.seats[room.match.numberOnlySeatIndex!].name} to decide on a new deal.`
+        : `Round ${room.match.roundNumber} dealt! All players may bid (5–9) or Pass.`;
+    this.scheduleTurn(room);
+    this.broadcastState(room);
+  }
+
+  private handleNumberOnlyDecision(
+    ws: WebSocket,
+    decision: 'dismiss' | 'cancel',
+  ): void {
+    const ctx = this.requireSession(ws);
+    if (!ctx) return;
+    const { room, session } = ctx;
+
+    if (!room.match || room.phase !== 'number_only_check') {
+      this.sendError(ws, 'Not currently in a number-only hand decision window.');
+      return;
+    }
+    if (room.match.numberOnlySeatIndex !== session.seatIndex) {
+      this.sendError(ws, 'Only the player with the number-only hand can decide.');
+      return;
+    }
+    if (decision !== 'dismiss' && decision !== 'cancel') {
+      this.sendError(ws, 'Invalid number-only hand decision.');
+      return;
+    }
+
+    try {
+      const next = applyPureNumberOnlyDecision(
+        room.match,
+        session.seatIndex,
+        decision,
+        {
+          nowMs: Date.now(),
+          decisionMs: this.numberOnlyDecisionMs,
+          nextHands:
+            decision === 'dismiss' ? this.dealHandsFn?.(room.mode) : undefined,
+        },
+      );
+      this.afterNumberOnlyState(room, next, decision);
+    } catch (err) {
+      this.sendError(
+        ws,
+        err instanceof Error ? err.message : 'Unable to process decision.',
+      );
+    }
+  }
+
+  private afterNumberOnlyState(
+    room: RoomInternal,
+    next: PureMatchState,
+    _action: 'dismiss' | 'cancel' | 'timeout',
+  ): void {
+    this.clearTimers(room);
+    room.match = next;
+    room.phase = next.phase;
+
+    if (next.phase === 'number_only_check') {
+      const targetSeat = room.seats[next.numberOnlySeatIndex!];
+      room.statusMessage = `Waiting for ${targetSeat.name} to decide on a new deal.`;
+      this.scheduleTurn(room);
+      this.broadcastState(room);
+      return;
+    }
+
+    room.statusMessage = `Round ${next.roundNumber} dealt! All players may bid (5–9) or Pass.`;
     this.scheduleTurn(room);
     this.broadcastState(room);
   }
@@ -683,8 +775,11 @@ export class RoomManager {
       this.clearTimers(room);
       const voidSummary = next.roundHistory[next.roundHistory.length - 1] ?? null;
       room.lastRoundSummary = voidSummary;
-      room.phase = 'bidding';
-      room.statusMessage = `All players passed! Round void — redealt Round ${next.roundNumber}.`;
+      room.phase = next.phase;
+      room.statusMessage =
+        next.phase === 'number_only_check'
+          ? `All players passed! Round void — waiting for ${room.seats[next.numberOnlySeatIndex!].name} to decide on a new deal.`
+          : `All players passed! Round void — redealt Round ${next.roundNumber}.`;
       this.scheduleTurn(room);
       this.broadcastState(room);
       return;
@@ -933,6 +1028,34 @@ export class RoomManager {
     const match = room.match;
     if (!match) {
       room.turnDeadline = null;
+      return;
+    }
+
+    if (match.phase === 'number_only_check') {
+      const seatIndex = match.numberOnlySeatIndex!;
+      const durationMs = this.numberOnlyDecisionMs;
+      const expiresAtMs = match.numberOnlyDeadlineMs ?? Date.now() + durationMs;
+      const waitMs = Math.max(0, expiresAtMs - Date.now());
+      room.turnDeadline = {
+        seatIndex,
+        phase: 'number_only_check',
+        expiresAtMs,
+        durationMs,
+      };
+      room.turnTimer = setTimeout(() => {
+        if (
+          !room.match ||
+          room.phase !== 'number_only_check' ||
+          room.match.numberOnlySeatIndex !== seatIndex
+        ) {
+          return;
+        }
+        const next = applyPureNumberOnlyTimeout(room.match, {
+          nowMs: Date.now(),
+          decisionMs: this.numberOnlyDecisionMs,
+        });
+        this.afterNumberOnlyState(room, next, 'timeout');
+      }, waitMs);
       return;
     }
 
@@ -1260,6 +1383,8 @@ export class RoomManager {
           ? null
           : (match?.currentTurnSeatIndex ?? null),
       turnDeadline: room.turnDeadline,
+      numberOnlySeatIndex: match?.numberOnlySeatIndex ?? null,
+      numberOnlyRedealCount: match?.numberOnlyRedealCount ?? 0,
       holdUntil: match?.holdUntil ?? null,
       highestBid: match?.highestBid ?? null,
       highestBidderSeatIndex: match?.highestBidderSeatIndex ?? null,

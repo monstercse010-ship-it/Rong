@@ -18,8 +18,51 @@ export const BID_PHASE_MAX_MS = 30_000;
 export const BID_TURN_MS = 10_000;
 export const TRUMP_SELECTION_MS = 15_000;
 export const PLAY_TURN_MS = 10_000;
+/** 10-second decision window when a player is dealt a number-only hand (2..10 only). */
+export const NUMBER_ONLY_DECISION_MS = 10_000;
+/** [ASSUMED] Maximum number-only hand redeals per round before continuing normally. */
+export const NUMBER_ONLY_REDEAL_LIMIT = 5;
 export const TARGET_WIN_SCORE = 21;
 export const TARGET_LOSS_SCORE = -21;
+
+const NUMBER_CARD_RANKS = new Set<string>([
+  '2',
+  '3',
+  '4',
+  '5',
+  '6',
+  '7',
+  '8',
+  '9',
+  '10',
+]);
+
+/**
+ * Returns true when every card in the hand is a number card (2..10 of any suit; no J, Q, K, A, or Joker).
+ */
+export function isNumberOnlyHand(hand: readonly Card[]): boolean {
+  return (
+    hand.length > 0 &&
+    hand.every(
+      (card) => card.kind === 'standard' && NUMBER_CARD_RANKS.has(card.rank),
+    )
+  );
+}
+
+/**
+ * Finds the first player (in ascending seat order from `startSeatIndex`) holding a number-only hand.
+ */
+export function findFirstNumberOnlySeat(
+  hands: readonly (readonly Card[])[],
+  startSeatIndex = 0,
+): number | null {
+  for (let seatIndex = Math.max(0, startSeatIndex); seatIndex < hands.length; seatIndex += 1) {
+    if (isNumberOnlyHand(hands[seatIndex])) {
+      return seatIndex;
+    }
+  }
+  return null;
+}
 
 export function getTeamForSeat(seatIndex: number): TeamId {
   return (seatIndex % 2 === 0 ? 0 : 1) as TeamId;

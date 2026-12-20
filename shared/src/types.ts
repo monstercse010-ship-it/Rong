@@ -55,6 +55,7 @@ export interface SeatInfo {
 
 export type GamePhase =
   | 'lobby'
+  | 'number_only_check'
   | 'bidding'
   | 'trump_selection'
   | 'playing'
@@ -96,7 +97,7 @@ export interface TrickResolution {
 
 export interface RoundSummary {
   roundNumber: number;
-  voidReason: 'all_skipped' | null;
+  voidReason: 'all_skipped' | 'number_only_dismissed' | null;
   skipReason?: 'Skipped (bid met)' | 'Skipped (bid cannot be met)' | null;
   bidderSeatIndex: number | null;
   biddingTeam: TeamId | null;
@@ -111,7 +112,7 @@ export interface RoundSummary {
 
 export interface TurnDeadline {
   seatIndex: number;
-  phase: 'bidding' | 'trump_selection' | 'playing';
+  phase: 'number_only_check' | 'bidding' | 'trump_selection' | 'playing';
   expiresAtMs: number;
   durationMs: number;
 }
@@ -130,6 +131,10 @@ export interface RoomView {
   legalCardIds: string[];
   currentTurnSeatIndex: number | null;
   turnDeadline: TurnDeadline | null;
+  /** Seat index currently deciding whether to dismiss a number-only hand, or null. */
+  numberOnlySeatIndex?: number | null;
+  /** How many number-only redeals have occurred in the current round (cap = 5). */
+  numberOnlyRedealCount?: number;
   /** Server epoch ms when the current 8s highest-bid hold expires (null if no bid held yet). */
   holdUntil?: number | null;
   highestBid: number | null;
@@ -196,6 +201,10 @@ export type ClientMessage =
     }
   | {
       type: 'start_match';
+    }
+  | {
+      type: 'number_only_decision';
+      decision: 'dismiss' | 'cancel';
     }
   | {
       type: 'place_bid';

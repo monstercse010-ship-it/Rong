@@ -80,6 +80,7 @@ describe('WebSocket end-to-end integration tests', () => {
       trickPauseMs,
       redealPauseMs: 15,
       bidHoldMs: 50,
+      numberOnlyDecisionMs: 40,
     });
     const wss = new WebSocketServer({ server, path: '/ws' });
     wss.on('connection', (ws) => {
@@ -139,6 +140,13 @@ describe('WebSocket end-to-end integration tests', () => {
         if (state.phase === 'round_result' || state.phase === 'match_over') {
           clearTimeout(timer);
           resolve(state);
+          return;
+        }
+
+        if (state.phase === 'number_only_check') {
+          if (state.numberOnlySeatIndex === 0) {
+            human.send({ type: 'number_only_decision', decision: 'cancel' });
+          }
           return;
         }
 

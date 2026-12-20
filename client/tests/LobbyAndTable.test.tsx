@@ -2002,3 +2002,129 @@ describe('Warbringers / Howlers team styling and host-only Skip round UI', () =>
     expect(screen.getByTestId('round-skip-reason')).toHaveTextContent('Skipped (bid met)');
   });
 });
+
+describe('Number-only hand decision dialog and status line', () => {
+  it('shows dialog with 10s countdown and two buttons to affected player, hides from others, and moves to bidding after Cancel', () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-20T13:30:00Z'));
+      const onNumberOnlyDecision = vi.fn();
+      const numberHand: Card[] = [
+        { id: 'spade-2', kind: 'standard', suit: 'spade', rank: '2' },
+        { id: 'spade-3', kind: 'standard', suit: 'spade', rank: '3' },
+        { id: 'spade-4', kind: 'standard', suit: 'spade', rank: '4' },
+        { id: 'heart-5', kind: 'standard', suit: 'heart', rank: '5' },
+        { id: 'heart-6', kind: 'standard', suit: 'heart', rank: '6' },
+        { id: 'diamond-7', kind: 'standard', suit: 'diamond', rank: '7' },
+        { id: 'diamond-8', kind: 'standard', suit: 'diamond', rank: '8' },
+        { id: 'club-9', kind: 'standard', suit: 'club', rank: '9' },
+        { id: 'club-10', kind: 'standard', suit: 'club', rank: '10' },
+      ];
+
+      const seats = makeLobbySeats();
+      seats[1].kind = 'human';
+      seats[1].status = 'joined';
+      seats[1].connected = true;
+      seats[1].name = 'Tuli';
+
+      const numberOnlyRoom = makeBaseRoom({
+        phase: 'number_only_check',
+        roundNumber: 1,
+        seats,
+        mySeatIndex: 1,
+        currentTurnSeatIndex: 1,
+        numberOnlySeatIndex: 1,
+        myHand: numberHand,
+        turnDeadline: {
+          seatIndex: 1,
+          phase: 'number_only_check',
+          expiresAtMs: Date.now() + 10_000,
+          durationMs: 10_000,
+        },
+      });
+
+      const { rerender } = render(
+        <TableScreen
+          room={numberOnlyRoom}
+          onPlaceBid={vi.fn()}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onNumberOnlyDecision={onNumberOnlyDecision}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+
+      // Affected player sees dialog with 10 s countdown and both buttons
+      const dialog = screen.getByRole('dialog');
+      expect(dialog).toHaveTextContent('Number-Only Hand');
+      expect(within(dialog).getByTestId('number-only-countdown')).toHaveTextContent('10 s');
+      const dismissBtn = within(dialog).getByRole('button', { name: 'Dismiss and deal again' });
+      const cancelBtn = within(dialog).getByRole('button', { name: 'Cancel' });
+      expect(dismissBtn).toBeInTheDocument();
+      expect(cancelBtn).toBeInTheDocument();
+
+      // Advances countdown after 1s
+      act(() => {
+        vi.advanceTimersByTime(1_050);
+      });
+      expect(within(dialog).getByTestId('number-only-countdown')).toHaveTextContent('9 s');
+
+      fireEvent.click(dismissBtn);
+      expect(onNumberOnlyDecision).toHaveBeenCalledWith('dismiss');
+
+      fireEvent.click(cancelBtn);
+      expect(onNumberOnlyDecision).toHaveBeenCalledWith('cancel');
+
+      // Other player (seat 0 watching seat 1 named "Tuli") sees status line and NO dialog
+      rerender(
+        <TableScreen
+          room={{ ...numberOnlyRoom, mySeatIndex: 0 }}
+          onPlaceBid={vi.fn()}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onNumberOnlyDecision={onNumberOnlyDecision}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByTestId('table-status-line')).toHaveTextContent(
+        'Waiting for Tuli to decide on a new deal (9 s)',
+      );
+
+      // After Cancel moves to bidding, bidding controls appear
+      rerender(
+        <TableScreen
+          room={{
+            ...numberOnlyRoom,
+            mySeatIndex: 1,
+            phase: 'bidding',
+            numberOnlySeatIndex: null,
+            currentTurnSeatIndex: null,
+            turnDeadline: {
+              seatIndex: -1,
+              phase: 'bidding',
+              expiresAtMs: Date.now() + 30_000,
+              durationMs: 30_000,
+            },
+          }}
+          dealConfig={{ enabled: false }}
+          onPlaceBid={vi.fn()}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onNumberOnlyDecision={onNumberOnlyDecision}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(screen.getByRole('region', { name: 'Bidding controls' })).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
