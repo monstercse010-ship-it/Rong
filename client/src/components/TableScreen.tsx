@@ -1431,15 +1431,15 @@ export function TableScreen({
                 const isDisabled = !isPlayingTurn || !isLegal;
                 const mid = (rowCards.length - 1) / 2;
                 const offsetFromMid = idx - mid;
-                const angle = isMobile ? 0 : offsetFromMid * 1.6;
+                const angle = offsetFromMid * (isMobile ? 3 : 1.6);
                 const arcY = isMobile
-                  ? 0
+                  ? Math.pow(Math.abs(offsetFromMid), 1.5) * 1.1
                   : Math.pow(Math.abs(offsetFromMid), 1.6) * 0.9;
                 return (
                   <Card
                     key={card.id}
                     face={card}
-                    size={isMobile ? (isTwoRowHand ? 46 : 39) : 66}
+                    size={isMobile ? 75 : 66}
                     interactive
                     playable={isLegal}
                     disabled={isDisabled}

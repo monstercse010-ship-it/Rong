@@ -762,7 +762,7 @@ describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () =>
     expect(cssText).toMatch(/--table-team-b:\s*var\(--team-howlers\)/);
     expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.icon-round-btn[\s\S]*?min-block-size:\s*44px/);
     expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.bid-num-btn[\s\S]*?min-block-size:\s*44px/);
-    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s+\.rong-card-shell[\s\S]*?min-block-size:\s*44px/);
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s+\.rong-card-shell[\s\S]*?min-block-size:\s*104px/);
 
     // No poker terms anywhere on the table screen
     expect(tableEl.textContent).not.toMatch(/\b(pot|blind|call|raise|fold|chips)\b/i);
@@ -1528,9 +1528,9 @@ describe('Mobile Bigger Cards & Simultaneous Bidding UI', () => {
 
     const handRegion = screen.getByRole('region', { name: 'Your hand' });
     const handCards = within(handRegion).getAllByRole('button', { name: /of /i });
-    // Mobile hand cards render upright (no tilt) in a non-overlapping row sized to fit 9 cards
-    expect(parseFloat(handCards[0].style.width)).toBeGreaterThanOrEqual(35);
-    expect(handCards[0].style.transform).toMatch(/rotate\(0(?:\.0)?deg\)/);
+    // Mobile hand cards >= 72px wide with small fan tilt (~3 deg/card)
+    expect(parseFloat(handCards[0].style.width)).toBeGreaterThanOrEqual(72);
+    expect(handCards[0].style.transform).toMatch(/rotate\(-?\d+(?:\.\d+)?deg\)/);
 
     const playedMobileCard = screen
       .getByTestId('played-card-seat-2')
@@ -1542,7 +1542,7 @@ describe('Mobile Bigger Cards & Simultaneous Bidding UI', () => {
       path.resolve(__dirname, '../src/styles/app.css'),
       'utf8',
     );
-    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s+\.rong-card-shell[\s\S]*?width:\s*clamp\(35px,/);
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s+\.rong-card-shell[\s\S]*?width:\s*clamp\(72px,/);
 
     // Desktop played card bumped from 48px to 58px (+20.8%)
     act(() => {
@@ -1702,16 +1702,25 @@ describe('Mobile Bigger Cards & Simultaneous Bidding UI', () => {
       />,
     );
 
-    // 9 hand cards rendered side by side with 0 deg tilt and >= 38px width (height >= 44px) at 390px
+    // 9 hand cards fanned with 3 deg/card tilt, >= 72px wide and >= 104px tall at 390px
     const handRegion = screen.getByRole('region', { name: 'Your hand' });
     const handCards = within(handRegion).getAllByRole('button', { name: /of |Joker/i });
     expect(handCards).toHaveLength(9);
     for (const cardEl of handCards) {
-      expect(parseFloat(cardEl.style.width)).toBeGreaterThanOrEqual(35);
-      expect(cardEl.style.transform).toMatch(/rotate\(0(?:\.0)?deg\)/);
+      const cardWidth = parseFloat(cardEl.style.width);
+      expect(cardWidth).toBeGreaterThanOrEqual(72);
+      expect(cardWidth * 1.4).toBeGreaterThanOrEqual(104);
+      expect(cardEl.style.transform).toMatch(/rotate\(-?\d+(?:\.\d+)?deg\)/);
     }
 
-    // Parse mobile CSS rules at 390px x 844px to verify 0 overlap (100% visible card width), >= 92% oval width, and >= 80px seat spacing
+    // Status line sits before/above the hand dock in layout order
+    const statusRow = screen.getByTestId('table-status-line').closest('.table-status-row') as HTMLElement;
+    expect(statusRow).toBeInTheDocument();
+    expect(
+      statusRow.compareDocumentPosition(handRegion) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Parse mobile CSS rules at 390px x 844px
     const cssText = fs.readFileSync(
       path.resolve(__dirname, '../src/styles/app.css'),
       'utf8',
@@ -1719,22 +1728,34 @@ describe('Mobile Bigger Cards & Simultaneous Bidding UI', () => {
     const viewportW = 390;
     const viewportH = 844;
 
-    // 1. Hand card width & 0 overlap (100% visible) at 390px
-    const cardW = Math.min(48, Math.max(35, (viewportW - 46) / 9)); // clamp(35px, calc((100vw - 46px) / 9), 48px)
-    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s*>\s*\*\s*\+\s*\*\s*\{\s*margin-inline-start:\s*0;/);
-    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-cards-fan\s*\{[\s\S]*?gap:\s*3px;/);
-    expect(9 * cardW + 8 * 3).toBeLessThanOrEqual(viewportW);
-    expect(cardW * 1.4).toBeGreaterThanOrEqual(44);
+    // 1. Hand bottom >= 24px above screen bottom (8px page bottom + 16px hand-dock bottom + 10px fan bottom)
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s*\{[\s\S]*?calc\(env\(safe-area-inset-bottom\)\s*\+\s*8px\)/);
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-dock\s*\{[\s\S]*?padding:\s*0\.4rem\s+8px\s+calc\(env\(safe-area-inset-bottom\)\s*\+\s*16px\)/);
+    expect(8 + 16 + 10).toBeGreaterThanOrEqual(24);
 
-    // 2. Oval width >= 92% of 390px
+    // 2. Status line sits above hand with >= 8px gap and higher z-index
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.table-status-row\s*\{[\s\S]*?z-index:\s*15;[\s\S]*?margin-block-end:\s*8px;/);
+    expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.hand-dock\s*\{[\s\S]*?z-index:\s*2;/);
+
+    // 3. Hand card >= 72px wide, >= 104px tall, >= 40% visible per card, total <= 390px
+    const cardW = Math.min(78, Math.max(72, viewportW * 0.192)); // clamp(72px, 19.2vw, 78px)
+    const cardH = Math.min(109, Math.max(104, viewportW * 0.2688)); // clamp(104px, 26.88vw, 109px)
+    const overlapPx = Math.min(43, Math.max(39, viewportW * 0.11)); // clamp(-43px, -11vw, -39px)
+    const visibleRatio = (cardW - overlapPx) / cardW;
+    expect(cardW).toBeGreaterThanOrEqual(72);
+    expect(cardH).toBeGreaterThanOrEqual(104);
+    expect(visibleRatio).toBeGreaterThanOrEqual(0.4);
+    expect(cardW + 8 * (cardW - overlapPx)).toBeLessThanOrEqual(viewportW);
+
+    // 4. Oval width >= 92% of 390px
     expect(cssText).toMatch(/\.table-page\.is-mobile\s*\{[\s\S]*?max\(4px,\s*env\(safe-area-inset-right\)\)/);
     expect(cssText).toMatch(/\.table-page\.is-mobile\s+\.felt-oval-surface\s*\{\s*inset:\s*12px\s+6px\s+12px/);
     const arenaW = viewportW - 4 * 2;
     const ovalW = arenaW - 6 * 2;
     expect(ovalW / viewportW).toBeGreaterThanOrEqual(0.92);
 
-    // 3. No two seat avatars closer than 80px on 390x844
-    const arenaH = Math.min(505, Math.max(435, 0.55 * viewportH)); // clamp(435px, 55dvh, 505px)
+    // 5. No two seat avatars closer than 80px on 390x844
+    const arenaH = Math.min(455, Math.max(390, 0.49 * viewportH)); // clamp(390px, 49dvh, 455px)
     const seatW = 80;
     const avatarPositions: Array<{ x: number; y: number }> = [
       { x: arenaW * 0.5, y: arenaH - 70 + 20 }, // bottom-center
@@ -1800,7 +1821,9 @@ describe('Mobile Bigger Cards & Simultaneous Bidding UI', () => {
     expect(row1Cards).toHaveLength(7);
     expect(row2Cards).toHaveLength(6);
     for (const el of [...row1Cards, ...row2Cards]) {
-      expect(parseFloat(el.style.width)).toBeGreaterThanOrEqual(42);
+      const cardWidth = parseFloat(el.style.width);
+      expect(cardWidth).toBeGreaterThanOrEqual(72);
+      expect(cardWidth * 1.4).toBeGreaterThanOrEqual(104);
     }
 
     // Collapses cleanly to 1 row once <= 7 cards remain
