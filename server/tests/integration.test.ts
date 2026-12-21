@@ -12,16 +12,26 @@ interface TestClient {
     predicate: (state: RoomView) => boolean,
     timeoutMs?: number,
   ) => Promise<RoomView>;
+  waitForMessage: <T extends ServerMessage['type']>(
+    type: T,
+    timeoutMs?: number,
+  ) => Promise<Extract<ServerMessage, { type: T }>>;
 }
 
 function connectTestClient(url: string): Promise<TestClient> {
   return new Promise((resolve, reject) => {
     const ws = new WebSocket(url);
     const states: RoomView[] = [];
+    const messages: ServerMessage[] = [];
     const listeners = new Set<(state: RoomView) => void>();
+    const msgListeners = new Set<(msg: ServerMessage) => void>();
 
     ws.on('message', (raw) => {
       const msg = JSON.parse(raw.toString()) as ServerMessage;
+      messages.push(msg);
+      for (const cb of msgListeners) {
+        cb(msg);
+      }
       if (msg.type === 'state_update') {
         states.push(msg.state);
         for (const cb of listeners) {
@@ -54,6 +64,28 @@ function connectTestClient(url: string): Promise<TestClient> {
               }
             };
             listeners.add(handler);
+          });
+        },
+        waitForMessage: (type, timeoutMs = 5000) => {
+          const existing = messages.find((m) => m.type === type);
+          if (existing) {
+            return Promise.resolve(
+              existing as Extract<ServerMessage, { type: typeof type }>,
+            );
+          }
+          return new Promise((res, rej) => {
+            const timer = setTimeout(() => {
+              msgListeners.delete(handler);
+              rej(new Error(`Timed out waiting for ${type} message`));
+            }, timeoutMs);
+            const handler = (m: ServerMessage) => {
+              if (m.type === type) {
+                clearTimeout(timer);
+                msgListeners.delete(handler);
+                res(m as Extract<ServerMessage, { type: typeof type }>);
+              }
+            };
+            msgListeners.add(handler);
           });
         },
       });
@@ -236,5 +268,56 @@ describe('WebSocket end-to-end integration tests', () => {
 
     alice.ws.close();
     bob.ws.close();
+  });
+
+  it('delivers targeted emoji_reaction to ALL human WebSocket clients in the room', async () => {
+    const { wsUrl } = await startTestServer(10, 10);
+    const you = await connectTestClient(wsUrl);
+    const playerC = await connectTestClient(wsUrl);
+    const playerA = await connectTestClient(wsUrl);
+
+    you.send({ type: 'create_room', playerName: 'You', mode: 4 });
+    const lobby = await you.waitForState((s) => s.phase === 'lobby');
+    const code = lobby.roomCode;
+
+    playerC.send({ type: 'join_room', roomCode: code, playerName: 'Player C' });
+    playerA.send({ type: 'join_room', roomCode: code, playerName: 'Player A' });
+    await Promise.all([
+      you.waitForState((s) => s.seats[1].name === 'Player C' && s.seats[2].name === 'Player A'),
+      playerC.waitForState((s) => s.mySeatIndex === 1),
+      playerA.waitForState((s) => s.mySeatIndex === 2),
+    ]);
+
+    you.send({ type: 'fill_bots', botDifficulty: 'medium' });
+    you.send({ type: 'start_match' });
+    await Promise.all([
+      you.waitForState((s) => s.phase === 'bidding'),
+      playerC.waitForState((s) => s.phase === 'bidding'),
+      playerA.waitForState((s) => s.phase === 'bidding'),
+    ]);
+
+    you.send({
+      type: 'send_emoji',
+      kind: 'broadcast',
+      emoji: '😂',
+      recipientSeatIndex: 1,
+    });
+
+    const [mYou, mPlayerC, mPlayerA] = await Promise.all([
+      you.waitForMessage('emoji_reaction'),
+      playerC.waitForMessage('emoji_reaction'),
+      playerA.waitForMessage('emoji_reaction'),
+    ]);
+
+    for (const m of [mYou, mPlayerC, mPlayerA]) {
+      expect(m.kind).toBe('broadcast');
+      expect(m.senderSeatIndex).toBe(0);
+      expect(m.recipientSeatIndex).toBe(1);
+      expect(m.emoji).toBe('😂');
+    }
+
+    you.ws.close();
+    playerC.ws.close();
+    playerA.ws.close();
   });
 });
