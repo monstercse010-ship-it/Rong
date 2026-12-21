@@ -162,6 +162,8 @@ export interface RoomView {
   statusMessage: string;
 }
 
+export type EmojiKind = 'broadcast' | 'private';
+
 export type ClientMessage =
   | {
       type: 'create_room';
@@ -233,6 +235,12 @@ export type ClientMessage =
       type: 'skipRound';
     }
   | {
+      type: 'send_emoji';
+      kind: EmojiKind;
+      emoji: string;
+      recipientSeatIndex?: number;
+    }
+  | {
       type: 'next_round';
     }
   | {
@@ -252,6 +260,15 @@ export type ServerMessage =
   | {
       type: 'state_update';
       state: RoomView;
+    }
+  | {
+      type: 'emoji_reaction';
+      kind: EmojiKind;
+      senderSeatIndex: number;
+      recipientSeatIndex: number | null;
+      emoji: string;
+      eventId: number;
+      sentAtMs: number;
     }
   | {
       type: 'error';

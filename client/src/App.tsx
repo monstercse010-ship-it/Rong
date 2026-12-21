@@ -20,6 +20,7 @@ export function App() {
   const {
     status,
     roomView,
+    lastEmojiReaction,
     errorMessage,
     reconnectSocket,
     createRoom,
@@ -34,6 +35,7 @@ export function App() {
     selectTrump,
     playCard,
     skipRound,
+    sendEmoji,
     decideNumberOnly,
     nextRound,
     playAgain,
@@ -231,6 +233,8 @@ export function App() {
       ) : (
         <TableScreen
           room={roomViewWithAvatars}
+          lastEmojiReaction={lastEmojiReaction}
+          onSendEmoji={sendEmoji}
           onSetSeatAvatar={handleSetSeatAvatar}
           musicVolume={audioPrefs.volume}
           soundMuted={audioPrefs.muted}

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type {
   BotDifficulty,
   ClientMessage,
+  EmojiKind,
   GameMode,
   RoomView,
   SeatKind,
@@ -56,6 +57,15 @@ export function getApiBaseUrl(): string {
   return import.meta.env.DEV ? '' : DEFAULT_PROD_SERVER_URL;
 }
 
+export interface EmojiReactionEvent {
+  kind: EmojiKind;
+  senderSeatIndex: number;
+  recipientSeatIndex: number | null;
+  emoji: string;
+  eventId: number;
+  sentAtMs: number;
+}
+
 export function useGameSocket() {
   const wsRef = useRef<WebSocket | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -64,6 +74,8 @@ export function useGameSocket() {
 
   const [status, setStatus] = useState<ConnectionStatus>('connecting');
   const [roomView, setRoomView] = useState<RoomView | null>(null);
+  const [lastEmojiReaction, setLastEmojiReaction] =
+    useState<EmojiReactionEvent | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const clearRetryTimer = useCallback(() => {
@@ -135,6 +147,15 @@ export function useGameSocket() {
             );
           } else if (msg.type === 'state_update') {
             setRoomView(msg.state);
+          } else if (msg.type === 'emoji_reaction') {
+            setLastEmojiReaction({
+              kind: msg.kind,
+              senderSeatIndex: msg.senderSeatIndex,
+              recipientSeatIndex: msg.recipientSeatIndex,
+              emoji: msg.emoji,
+              eventId: msg.eventId,
+              sentAtMs: msg.sentAtMs,
+            });
           } else if (msg.type === 'error') {
             setErrorMessage(msg.message);
             if (
@@ -279,6 +300,13 @@ export function useGameSocket() {
     send({ type: 'skipRound' });
   }, [send]);
 
+  const sendEmoji = useCallback(
+    (kind: EmojiKind, emoji: string, recipientSeatIndex?: number) => {
+      send({ type: 'send_emoji', kind, emoji, recipientSeatIndex });
+    },
+    [send],
+  );
+
   const decideNumberOnly = useCallback(
     (decision: 'dismiss' | 'cancel') => {
       send({ type: 'number_only_decision', decision });
@@ -298,11 +326,13 @@ export function useGameSocket() {
     sessionStorage.removeItem(STORAGE_KEY);
     send({ type: 'leave_room' });
     setRoomView(null);
+    setLastEmojiReaction(null);
   }, [send]);
 
   return {
     status,
     roomView,
+    lastEmojiReaction,
     errorMessage,
     reconnectSocket: retryNow,
     createRoom,
@@ -317,6 +347,7 @@ export function useGameSocket() {
     selectTrump,
     playCard,
     skipRound,
+    sendEmoji,
     decideNumberOnly,
     nextRound,
     playAgain,

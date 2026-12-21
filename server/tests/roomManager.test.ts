@@ -936,4 +936,100 @@ describe('Server RoomManager unit tests', () => {
     expect(players[2].lastState()!.currentTrick).toHaveLength(beforeInvalid.currentTrick.length);
     expect(players[2].lastState()!.currentTurnSeatIndex).toBe(2);
   });
+
+  it('supports table-wide and targeted emoji (visible to all seats) with 3s cooldown and rejects invalid/self/empty targets', () => {
+    const mgr = new RoomManager();
+    const players = Array.from({ length: 6 }, () => createMockWs());
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 });
+    const code = players[0].lastState()!.roomCode;
+    for (let i = 1; i < 5; i += 1) {
+      mgr.handleMessage(players[i].ws, {
+        type: 'join_room',
+        roomCode: code,
+        playerName: `P${i}`,
+      });
+    }
+    const countEmojiMsgs = (idx: number) =>
+      players[idx].sent.filter((m) => m.type === 'emoji_reaction');
+
+    // Targeting empty seat 5 is rejected
+    mgr.handleMessage(players[0].ws, {
+      type: 'send_emoji',
+      kind: 'broadcast',
+      recipientSeatIndex: 5,
+      emoji: '👍',
+    });
+    expect(players[0].errors().at(-1)).toMatch(/empty seat/i);
+
+    // Join seat 5 so all 6 seats are occupied
+    mgr.handleMessage(players[5].ws, {
+      type: 'join_room',
+      roomCode: code,
+      playerName: 'P5',
+    });
+
+    // Targeting self is rejected
+    mgr.handleMessage(players[0].ws, {
+      type: 'send_emoji',
+      kind: 'broadcast',
+      recipientSeatIndex: 0,
+      emoji: '👍',
+    });
+    expect(players[0].errors().at(-1)).toMatch(/yourself/i);
+
+    // Emoji not in list is rejected
+    mgr.handleMessage(players[0].ws, {
+      type: 'send_emoji',
+      kind: 'broadcast',
+      emoji: '🖕',
+    });
+    expect(players[0].errors().at(-1)).toMatch(/invalid emoji/i);
+
+    // Broadcast emoji is delivered to all 6 seats
+    mgr.handleMessage(players[0].ws, {
+      type: 'send_emoji',
+      kind: 'broadcast',
+      emoji: '👏',
+    });
+    for (let i = 0; i < 6; i += 1) {
+      expect(countEmojiMsgs(i)).toHaveLength(1);
+    }
+
+    // Second emoji within 3s cooldown is rejected (even when targeted)
+    vi.advanceTimersByTime(1500);
+    mgr.handleMessage(players[0].ws, {
+      type: 'send_emoji',
+      kind: 'broadcast',
+      recipientSeatIndex: 2,
+      emoji: '😂',
+    });
+    expect(players[0].errors().at(-1)).toMatch(/wait a moment/i);
+
+    // After 3s cooldown, targeted emoji P0 -> P2 is delivered to ALL 6 seats so everyone can see it on P2
+    vi.advanceTimersByTime(1600);
+    mgr.handleMessage(players[0].ws, {
+      type: 'send_emoji',
+      kind: 'broadcast',
+      recipientSeatIndex: 2,
+      emoji: '😂',
+    });
+    for (let i = 0; i < 6; i += 1) {
+      expect(countEmojiMsgs(i)).toHaveLength(2);
+      const last = countEmojiMsgs(i).at(-1)!;
+      if (last.type === 'emoji_reaction') {
+        expect(last.senderSeatIndex).toBe(0);
+        expect(last.recipientSeatIndex).toBe(2);
+        expect(last.emoji).toBe('😂');
+      }
+    }
+
+    // Second broadcast within 3s cooldown after targeted send is also rejected
+    vi.advanceTimersByTime(1000);
+    mgr.handleMessage(players[0].ws, {
+      type: 'send_emoji',
+      kind: 'broadcast',
+      emoji: '🎉',
+    });
+    expect(players[0].errors().at(-1)).toMatch(/wait a moment/i);
+  });
 });

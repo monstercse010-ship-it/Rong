@@ -14,6 +14,7 @@ import {
 import { BOT_MOVE_DELAY_MS, TRICK_PAUSE_MS } from '../../server/src/roomManager';
 import { LobbyScreen } from '../src/components/LobbyScreen';
 import { TableScreen } from '../src/components/TableScreen';
+import { FIXED_EMOJI_LIST } from '../src/constants/emoji';
 import { RoundResultDialog } from '../src/components/Modals';
 import { buildWebSocketUrl, getBackoffDelayMs } from '../src/hooks/useGameSocket';
 import {
@@ -2367,5 +2368,150 @@ describe('Joker lead dimming and deadlock notice UI', () => {
     expect(joker2Btn).toBeDisabled();
     expect(joker2Btn).toHaveClass('is-disabled');
     expect(heart5Btn).toBeEnabled();
+  });
+});
+
+describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
+  it('defines exactly 8 clean emoji matching the fixed list', () => {
+    expect(FIXED_EMOJI_LIST).toHaveLength(8);
+    expect(FIXED_EMOJI_LIST).toEqual(['👍', '😂', '😡', '👏', '🔥', '😢', '🎉', '👌']);
+  });
+
+  it('broadcast button opens 8-emoji dialog, sends broadcast, and tapping another player avatar opens Send to <name> dialog (publicly visible)', () => {
+    const onSendEmoji = vi.fn();
+    const room = makeBaseRoom({
+      mode: 6,
+      phase: 'playing',
+      roundNumber: 1,
+      mySeatIndex: 0,
+      seats: [
+        { seatIndex: 0, team: 0, kind: 'human', status: 'joined', name: 'Alice', connected: true, isHost: true, cardCount: 9 },
+        { seatIndex: 1, team: 1, kind: 'human', status: 'joined', name: 'Bob', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 2, team: 0, kind: 'bot', botDifficulty: 'medium', status: 'bot', name: 'Bot 3', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 3, team: 1, kind: 'human', status: 'joined', name: 'Charlie', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 4, team: 0, kind: 'bot', botDifficulty: 'high', status: 'bot', name: 'Bot 5', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 5, team: 1, kind: 'bot', botDifficulty: 'easy', status: 'bot', name: 'Bot 6', connected: true, isHost: false, cardCount: 9 },
+      ],
+    });
+
+    render(
+      <TableScreen
+        room={room}
+        dealConfig={{ enabled: false }}
+        onSendEmoji={onSendEmoji}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    // 1. Broadcast button opens 8-emoji dialog
+    fireEvent.click(screen.getByTestId('emoji-trigger-btn'));
+    const broadcastDlg = screen.getByTestId('emoji-broadcast-dialog') as HTMLDialogElement;
+    expect(broadcastDlg).toHaveAttribute('open');
+    expect(within(screen.getByTestId('emoji-grid')).getAllByRole('button')).toHaveLength(8);
+    fireEvent.click(within(broadcastDlg).getByRole('button', { name: 'Send 👏' }));
+    expect(onSendEmoji).toHaveBeenCalledWith('broadcast', '👏');
+    expect(broadcastDlg).not.toHaveAttribute('open');
+
+    // 2. Tapping own avatar opens Avatar Picker (not targeted emoji dialog)
+    fireEvent.click(screen.getByTestId('table-avatar-btn-1'));
+    expect(screen.queryByTestId('emoji-target-dialog')).toBeNull();
+
+    // 3. Tapping Bob's avatar opens "Send to Bob" dialog and sends public emoji targeting Bob
+    vi.useFakeTimers();
+    try {
+      vi.advanceTimersByTime(3100);
+      fireEvent.click(screen.getByTestId('table-avatar-btn-2'));
+      const targetDlg = screen.getByTestId('emoji-target-dialog') as HTMLDialogElement;
+      expect(targetDlg).toHaveAttribute('open');
+      expect(targetDlg).toHaveTextContent('Send to Bob');
+      expect(within(screen.getByTestId('emoji-grid')).getAllByRole('button')).toHaveLength(8);
+      fireEvent.click(within(targetDlg).getByRole('button', { name: 'Send 😂' }));
+      expect(onSendEmoji).toHaveBeenCalledWith('broadcast', '😂', 1);
+      expect(targetDlg).not.toHaveAttribute('open');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('displays emoji directly above the recipient seat (e.g. Player C) for ALL viewers with no private label and clears after 2s + 0.3s fade', () => {
+    vi.useFakeTimers();
+    try {
+      const baseSeats = [
+        { seatIndex: 0, team: 0 as const, kind: 'human' as const, status: 'joined' as const, name: 'You', connected: true, isHost: true, cardCount: 9 },
+        { seatIndex: 1, team: 1 as const, kind: 'human' as const, status: 'joined' as const, name: 'Player C', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 2, team: 0 as const, kind: 'human' as const, status: 'joined' as const, name: 'Player A', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 3, team: 1 as const, kind: 'bot' as const, status: 'bot' as const, name: 'Bot 4', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 4, team: 0 as const, kind: 'bot' as const, status: 'bot' as const, name: 'Bot 5', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 5, team: 1 as const, kind: 'bot' as const, status: 'bot' as const, name: 'Bot 6', connected: true, isHost: false, cardCount: 9 },
+      ];
+
+      const targetedReaction = {
+        kind: 'broadcast' as const,
+        senderSeatIndex: 0,
+        recipientSeatIndex: 1, // Giving 😂 to Player C (seatIndex 1)
+        emoji: '😂',
+        eventId: 2,
+        sentAtMs: 2000,
+      };
+
+      // Third-party viewer Player A (seat 2) ALSO sees 😂 floating on Player C's seat (seat-emoji-2)
+      const { unmount } = render(
+        <TableScreen
+          room={makeBaseRoom({ mode: 6, phase: 'playing', roundNumber: 1, mySeatIndex: 2, seats: baseSeats })}
+          dealConfig={{ enabled: false }}
+          lastEmojiReaction={targetedReaction}
+          onPlaceBid={vi.fn()}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId('seat-emoji-2')).toHaveTextContent('😂');
+      expect(screen.queryByTestId('seat-emoji-1')).toBeNull();
+      expect(screen.queryByTestId('seat-emoji-private-2')).toBeNull();
+      unmount();
+
+      // Sender (seat 0) sees 😂 floating on Player C's seat, not overlapping name, and fades out after 2s + 0.3s
+      render(
+        <TableScreen
+          room={makeBaseRoom({ mode: 6, phase: 'playing', roundNumber: 1, mySeatIndex: 0, seats: baseSeats })}
+          dealConfig={{ enabled: false }}
+          lastEmojiReaction={targetedReaction}
+          onPlaceBid={vi.fn()}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+
+      const emojiBubble = screen.getByTestId('seat-emoji-2');
+      expect(emojiBubble).toHaveTextContent('😂');
+      expect(screen.queryByTestId('seat-emoji-1')).toBeNull();
+      expect(screen.queryByTestId('seat-emoji-private-2')).toBeNull();
+      const targetSeatNode = screen.getByTestId('table-seat-2');
+      const nameLabel = targetSeatNode.querySelector('.table-seat-name')!;
+      expect(nameLabel).not.toContainElement(emojiBubble);
+
+      act(() => {
+        vi.advanceTimersByTime(2000);
+      });
+      expect(screen.getByTestId('seat-emoji-2')).toHaveClass('is-fading');
+
+      act(() => {
+        vi.advanceTimersByTime(300);
+      });
+      expect(screen.queryByTestId('seat-emoji-2')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

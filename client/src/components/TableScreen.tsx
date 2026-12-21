@@ -10,6 +10,7 @@ import {
   getTeamForSeat,
   getValidBidsForSeat,
   roundOutcomeDecided,
+  type EmojiKind,
   type GameMode,
   type RoomView,
   type Suit,
@@ -35,6 +36,8 @@ import { Card, CardBack, SUIT_META } from './Card';
 import { AvatarPickerDialog, NumberOnlyDecisionDialog, SkipRoundDialog } from './Modals';
 import { SoundBar } from './SoundBar';
 import { AvatarGraphic } from '../utils/avatars';
+import { FIXED_EMOJI_LIST } from '../constants/emoji';
+import type { EmojiReactionEvent } from '../hooks/useGameSocket';
 import { TEAM_COLORS, getTeamColor, getTeamName } from '../theme/teams';
 
 export type TableSlot =
@@ -351,11 +354,13 @@ function getDealArcGeometry(
 interface TableScreenProps {
   room: RoomView;
   dealConfig?: Partial<DealAnimationConfig>;
+  lastEmojiReaction?: EmojiReactionEvent | null;
   musicVolume?: number;
   soundMuted?: boolean;
   onMusicVolumeChange?: (volume: number) => void;
   onToggleSoundMute?: () => void;
   onSetSeatAvatar?: (avatar: string, seatIndex?: number) => void;
+  onSendEmoji?: (kind: EmojiKind, emoji: string, recipientSeatIndex?: number) => void;
   onPlaceBid: (bid: number | 'skip') => void;
   onSelectTrump: (suit: Suit) => void;
   onPlayCard: (cardId: string) => void;
@@ -369,11 +374,13 @@ interface TableScreenProps {
 export function TableScreen({
   room,
   dealConfig,
+  lastEmojiReaction,
   musicVolume,
   soundMuted: soundMutedProp,
   onMusicVolumeChange,
   onToggleSoundMute,
   onSetSeatAvatar,
+  onSendEmoji,
   onPlaceBid,
   onSelectTrump,
   onPlayCard,
@@ -582,6 +589,24 @@ export function TableScreen({
   );
   const [menuOpen, setMenuOpen] = useState(false);
   const [skipDialogOpen, setSkipDialogOpen] = useState(false);
+  const [emojiDialogMode, setEmojiDialogMode] = useState<
+    | null
+    | { kind: 'broadcast' }
+    | { kind: 'target'; recipientSeatIndex: number; recipientName: string }
+  >(null);
+  const [emojiCooldownMsg, setEmojiCooldownMsg] = useState<string | null>(null);
+  const [visibleEmojis, setVisibleEmojis] = useState<
+    Record<
+      number,
+      { emoji: string; eventId: number; fading: boolean }
+    >
+  >({});
+  const lastEmojiSentAtRef = useRef<number>(0);
+  const emojiTimersRef = useRef<
+    Map<number, { fade?: ReturnType<typeof setTimeout>; clear: ReturnType<typeof setTimeout> }>
+  >(new Map());
+  const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const emojiDialogRef = useRef<HTMLDialogElement | null>(null);
   const [avatarSeatToEdit, setAvatarSeatToEdit] = useState<number | null>(null);
   const [localSeatAvatars, setLocalSeatAvatars] = useState<Record<number, string>>({});
   const [internalVolume, setInternalVolume] = useState(DEFAULT_MUSIC_VOLUME);
@@ -628,6 +653,105 @@ export function TableScreen({
     roomCode: room.roomCode,
     eventId: room.lastJokerEventId ?? 0,
   });
+
+  useEffect(() => {
+    const dlg = emojiDialogRef.current;
+    if (!dlg) return;
+    if (emojiDialogMode !== null) {
+      if (!dlg.open && typeof dlg.showModal === 'function') {
+        dlg.showModal();
+      } else {
+        dlg.setAttribute('open', '');
+      }
+    } else if (dlg.open) {
+      if (typeof dlg.close === 'function') {
+        dlg.close();
+      } else {
+        dlg.removeAttribute('open');
+      }
+    }
+  }, [emojiDialogMode]);
+
+  useEffect(() => {
+    if (!lastEmojiReaction) return;
+    const { senderSeatIndex, recipientSeatIndex, emoji, eventId } =
+      lastEmojiReaction;
+    // Display targeted emojis right above the recipient's seat (e.g. Player C);
+    // table-wide reactions without a recipient display above the sender's seat.
+    const displaySeatIndex =
+      recipientSeatIndex !== null && recipientSeatIndex !== undefined
+        ? recipientSeatIndex
+        : senderSeatIndex;
+
+    const prevTimers = emojiTimersRef.current.get(displaySeatIndex);
+    if (prevTimers) {
+      if (prevTimers.fade) clearTimeout(prevTimers.fade);
+      clearTimeout(prevTimers.clear);
+    }
+
+    setVisibleEmojis((prev) => ({
+      ...prev,
+      [displaySeatIndex]: { emoji, eventId, fading: false },
+    }));
+
+    const prefersReducedMotion =
+      typeof window !== 'undefined' &&
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion) {
+      const clearTimer = setTimeout(() => {
+        setVisibleEmojis((prev) => {
+          const cur = prev[displaySeatIndex];
+          if (!cur || cur.eventId !== eventId) return prev;
+          const next = { ...prev };
+          delete next[displaySeatIndex];
+          return next;
+        });
+        emojiTimersRef.current.delete(displaySeatIndex);
+      }, 2000);
+      emojiTimersRef.current.set(displaySeatIndex, { clear: clearTimer });
+      return;
+    }
+
+    const fadeTimer = setTimeout(() => {
+      setVisibleEmojis((prev) => {
+        const cur = prev[displaySeatIndex];
+        if (!cur || cur.eventId !== eventId) return prev;
+        return {
+          ...prev,
+          [displaySeatIndex]: { ...cur, fading: true },
+        };
+      });
+    }, 2000);
+
+    const clearTimer = setTimeout(() => {
+      setVisibleEmojis((prev) => {
+        const cur = prev[displaySeatIndex];
+        if (!cur || cur.eventId !== eventId) return prev;
+        const next = { ...prev };
+        delete next[displaySeatIndex];
+        return next;
+      });
+      emojiTimersRef.current.delete(displaySeatIndex);
+    }, 2300);
+
+    emojiTimersRef.current.set(displaySeatIndex, { fade: fadeTimer, clear: clearTimer });
+  }, [lastEmojiReaction]);
+
+  useEffect(() => {
+    const timersMap = emojiTimersRef.current;
+    return () => {
+      for (const entry of timersMap.values()) {
+        if (entry.fade) clearTimeout(entry.fade);
+        clearTimeout(entry.clear);
+      }
+      timersMap.clear();
+      if (cooldownTimerRef.current) {
+        clearTimeout(cooldownTimerRef.current);
+      }
+    };
+  }, []);
 
   const displayedTrick =
     room.phase === 'trick_resolution' && room.lastTrick
@@ -707,18 +831,19 @@ export function TableScreen({
     }
   }, [room.roomCode, room.lastJokerEventId, trickJokerKeySig]);
 
+  const validBidsSig = validBids.join(',');
   useEffect(() => {
-    if (!canBidNow) {
-      setSelectedBid(null);
-    } else if (
-      validBids.length > 0 &&
-      (selectedBid === null || !validBids.includes(selectedBid))
-    ) {
-      setSelectedBid(validBids[0]);
-    } else if (validBids.length === 0) {
-      setSelectedBid(null);
+    if (!canBidNow || validBids.length === 0) {
+      if (selectedBid !== null) {
+        setSelectedBid(null);
+      }
+      return;
     }
-  }, [canBidNow, room.highestBid, selectedBid, validBids]);
+    if (selectedBid === null || !validBids.includes(selectedBid)) {
+      setSelectedBid(validBids[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canBidNow, room.highestBid, selectedBid, validBidsSig]);
 
   // Clockwise seats starting with mySeatIndex (You) at bottom centre
   const seatOffsets = Array.from({ length: room.mode }, (_, offset) => offset);
@@ -1042,7 +1167,8 @@ export function TableScreen({
             const displayName = isMe ? 'You' : seat.name;
             const initial = displayName.trim().charAt(0).toUpperCase() || 'P';
             const seatAvatar = localSeatAvatars[seat.seatIndex] ?? seat.avatar;
-            const canEditAvatar = isMe || Boolean(mySeat?.isHost);
+            const canTapEmojiTarget = !isMe && seat.kind !== 'empty';
+            const canTapAvatar = isMe || canTapEmojiTarget;
             const cardCount = isDealing
               ? (dealtCountsBySeat[seat.seatIndex] ?? 0)
               : isMe && room.myHand.length > 0
@@ -1074,17 +1200,71 @@ export function TableScreen({
                   </span>
                 )}
 
+                {visibleEmojis[seat.seatIndex] && (
+                  <div
+                    key={visibleEmojis[seat.seatIndex].eventId}
+                    className={`seat-emoji-bubble ${visibleEmojis[seat.seatIndex].fading ? 'is-fading' : ''}`}
+                    data-testid={`seat-emoji-${seat.seatIndex + 1}`}
+                    aria-label={`Emoji ${visibleEmojis[seat.seatIndex].emoji}`}
+                  >
+                    <span className="seat-emoji-glow" aria-hidden="true" />
+                    <span
+                      className="seat-emoji-sparkle seat-emoji-sparkle-l"
+                      aria-hidden="true"
+                    >
+                      ✦
+                    </span>
+                    <span
+                      className="seat-emoji-sparkle seat-emoji-sparkle-r"
+                      aria-hidden="true"
+                    >
+                      ✦
+                    </span>
+                    <span className="seat-emoji-char">
+                      {visibleEmojis[seat.seatIndex].emoji}
+                    </span>
+                  </div>
+                )}
+
                 <button
                   type="button"
-                  disabled={!canEditAvatar}
-                  className={`table-seat-avatar team-${seat.team} ${active ? 'is-active' : ''} ${canEditAvatar ? 'is-editable-avatar' : ''}`}
+                  disabled={!canTapAvatar}
+                  className={`table-seat-avatar team-${seat.team} ${active ? 'is-active' : ''} ${canTapAvatar ? 'is-editable-avatar' : ''}`}
                   data-testid={`table-avatar-btn-${seat.seatIndex + 1}`}
                   style={{ borderColor: getTeamColor(seat.team) }}
-                  aria-label={canEditAvatar ? `Change avatar for ${displayName}` : displayName}
-                  title={canEditAvatar ? 'Tap to change avatar or photo' : displayName}
+                  aria-label={
+                    isMe
+                      ? `Change avatar for ${displayName}`
+                      : canTapEmojiTarget
+                        ? `Send emoji to ${displayName}`
+                        : displayName
+                  }
+                  title={
+                    isMe
+                      ? 'Tap to change avatar or photo'
+                      : canTapEmojiTarget
+                        ? `Tap to send emoji to ${displayName}`
+                        : displayName
+                  }
                   onClick={() => {
-                    if (canEditAvatar) {
+                    if (isMe) {
                       setAvatarSeatToEdit(seat.seatIndex);
+                    } else if (canTapEmojiTarget) {
+                      const now = Date.now();
+                      if (now - lastEmojiSentAtRef.current < 3000) {
+                        setEmojiCooldownMsg('Wait a moment');
+                        if (cooldownTimerRef.current) clearTimeout(cooldownTimerRef.current);
+                        cooldownTimerRef.current = setTimeout(() => {
+                          setEmojiCooldownMsg(null);
+                        }, 1500);
+                        return;
+                      }
+                      setEmojiCooldownMsg(null);
+                      setEmojiDialogMode({
+                        kind: 'target',
+                        recipientSeatIndex: seat.seatIndex,
+                        recipientName: displayName,
+                      });
                     }
                   }}
                 >
@@ -1313,6 +1493,40 @@ export function TableScreen({
               })}
             </div>
           )}
+        </div>
+
+        <div className="table-emoji-anchor">
+          {emojiCooldownMsg && (
+            <span
+              className="emoji-cooldown-notice"
+              data-testid="emoji-cooldown-notice"
+              role="status"
+            >
+              {emojiCooldownMsg}
+            </span>
+          )}
+          <button
+            type="button"
+            className="table-emoji-trigger"
+            data-testid="emoji-trigger-btn"
+            aria-label="Send emoji to table"
+            title="Send emoji to table"
+            onClick={() => {
+              const now = Date.now();
+              if (now - lastEmojiSentAtRef.current < 3000) {
+                setEmojiCooldownMsg('Wait a moment');
+                if (cooldownTimerRef.current) clearTimeout(cooldownTimerRef.current);
+                cooldownTimerRef.current = setTimeout(() => {
+                  setEmojiCooldownMsg(null);
+                }, 1500);
+                return;
+              }
+              setEmojiCooldownMsg(null);
+              setEmojiDialogMode({ kind: 'broadcast' });
+            }}
+          >
+            😊
+          </button>
         </div>
       </main>
 
@@ -1557,6 +1771,80 @@ export function TableScreen({
         onDismiss={() => onNumberOnlyDecision?.('dismiss')}
         onCancel={() => onNumberOnlyDecision?.('cancel')}
       />
+
+      <dialog
+        ref={emojiDialogRef}
+        className="rong-modal emoji-picker-dialog"
+        data-testid={
+          emojiDialogMode?.kind === 'target'
+            ? 'emoji-target-dialog'
+            : 'emoji-broadcast-dialog'
+        }
+        aria-label={
+          emojiDialogMode?.kind === 'target'
+            ? `Send to ${emojiDialogMode.recipientName}`
+            : 'Send emoji'
+        }
+        onCancel={(e) => {
+          e.preventDefault();
+          setEmojiDialogMode(null);
+        }}
+      >
+        <div className="rong-modal-head">
+          <h3>
+            {emojiDialogMode?.kind === 'target'
+              ? `Send to ${emojiDialogMode.recipientName}`
+              : 'Send emoji to table'}
+          </h3>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => setEmojiDialogMode(null)}
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="emoji-step-panel">
+          <div className="emoji-grid" data-testid="emoji-grid">
+            {FIXED_EMOJI_LIST.map((emoji) => (
+              <button
+                key={emoji}
+                type="button"
+                className="emoji-choice-btn"
+                data-testid={`emoji-choice-${emoji}`}
+                aria-label={`Send ${emoji}`}
+                onClick={() => {
+                  if (!emojiDialogMode) return;
+                  const now = Date.now();
+                  if (now - lastEmojiSentAtRef.current < 3000) {
+                    setEmojiCooldownMsg('Wait a moment');
+                    setEmojiDialogMode(null);
+                    if (cooldownTimerRef.current) clearTimeout(cooldownTimerRef.current);
+                    cooldownTimerRef.current = setTimeout(() => {
+                      setEmojiCooldownMsg(null);
+                    }, 1500);
+                    return;
+                  }
+                  lastEmojiSentAtRef.current = now;
+                  if (emojiDialogMode.kind === 'target') {
+                    onSendEmoji?.(
+                      'broadcast',
+                      emoji,
+                      emojiDialogMode.recipientSeatIndex,
+                    );
+                  } else {
+                    onSendEmoji?.('broadcast', emoji);
+                  }
+                  setEmojiDialogMode(null);
+                }}
+              >
+                {emoji}
+              </button>
+            ))}
+          </div>
+        </div>
+      </dialog>
     </div>
   );
 }

@@ -30,6 +30,7 @@ import {
   type BotDifficulty,
   type Card,
   type ClientMessage,
+  type EmojiKind,
   type GameMode,
   type GamePhase,
   type MatchPlayerEntry,
@@ -72,6 +73,8 @@ interface RoomInternal {
   botTimers: Map<number, ReturnType<typeof setTimeout>>;
   transitionTimer: ReturnType<typeof setTimeout> | null;
   lastJokerEventId: number;
+  lastEmojiEventId: number;
+  lastEmojiSentAtMs: Map<number, number>;
 }
 
 interface SocketSession {
@@ -100,6 +103,17 @@ function parseDelayEnv(raw: string | undefined, fallback: number): number {
 }
 
 export const BOT_MOVE_DELAY_MS = parseDelayEnv(process.env.BOT_MOVE_DELAY_MS, 3500);
+export const EMOJI_COOLDOWN_MS = 3000;
+const ALLOWED_EMOJI = new Set<string>([
+  '👍',
+  '😂',
+  '😡',
+  '👏',
+  '🔥',
+  '😢',
+  '🎉',
+  '👌',
+]);
 export const BOT_BID_DELAY_MS = parseDelayEnv(process.env.BOT_BID_DELAY_MS, 1500);
 export const BOT_BID_FIRST_DELAY_MS = parseDelayEnv(
   process.env.BOT_BID_FIRST_DELAY_MS,
@@ -224,6 +238,9 @@ export class RoomManager {
       case 'skipRound':
         this.handleSkipRound(ws);
         break;
+      case 'send_emoji':
+        this.handleSendEmoji(ws, msg.kind, msg.emoji, msg.recipientSeatIndex);
+        break;
       case 'next_round':
         this.handleNextRound(ws);
         break;
@@ -292,6 +309,8 @@ export class RoomManager {
       botTimers: new Map(),
       transitionTimer: null,
       lastJokerEventId: 0,
+      lastEmojiEventId: 0,
+      lastEmojiSentAtMs: new Map(),
     };
 
     this.rooms.set(roomCode, room);
@@ -1529,6 +1548,74 @@ export class RoomManager {
       return null;
     }
     return ctx;
+  }
+
+  private handleSendEmoji(
+    ws: WebSocket,
+    kind: EmojiKind,
+    emoji: string,
+    recipientSeatIndex?: number,
+  ): void {
+    const ctx = this.requireSession(ws);
+    if (!ctx) return;
+    const { room, session } = ctx;
+
+    if (kind !== 'broadcast' && kind !== 'private') {
+      this.sendError(ws, 'Invalid emoji reaction kind.');
+      return;
+    }
+
+    if (!ALLOWED_EMOJI.has(emoji)) {
+      this.sendError(ws, 'Invalid emoji reaction.');
+      return;
+    }
+
+    const nowMs = Date.now();
+    const lastSentAt = room.lastEmojiSentAtMs.get(session.seatIndex);
+    if (lastSentAt !== undefined && nowMs - lastSentAt < EMOJI_COOLDOWN_MS) {
+      this.sendError(ws, 'Wait a moment');
+      return;
+    }
+
+    const hasTarget = recipientSeatIndex !== undefined;
+    if (hasTarget) {
+      if (
+        !Number.isInteger(recipientSeatIndex) ||
+        recipientSeatIndex < 0 ||
+        recipientSeatIndex >= room.mode
+      ) {
+        this.sendError(ws, 'Invalid recipient seat.');
+        return;
+      }
+
+      if (recipientSeatIndex === session.seatIndex) {
+        this.sendError(ws, 'Cannot send an emoji to yourself.');
+        return;
+      }
+
+      const recipientSeat = room.seats[recipientSeatIndex];
+      if (!recipientSeat || recipientSeat.kind === 'empty') {
+        this.sendError(ws, 'Cannot send an emoji to an empty seat.');
+        return;
+      }
+    }
+
+    room.lastEmojiSentAtMs.set(session.seatIndex, nowMs);
+    room.lastEmojiEventId += 1;
+    const eventMsg: ServerMessage = {
+      type: 'emoji_reaction',
+      kind: 'broadcast',
+      senderSeatIndex: session.seatIndex,
+      recipientSeatIndex: hasTarget ? recipientSeatIndex : null,
+      emoji,
+      eventId: room.lastEmojiEventId,
+      sentAtMs: nowMs,
+    };
+    for (const seat of room.seats) {
+      if (seat.kind === 'human' && seat.ws) {
+        this.send(seat.ws, eventMsg);
+      }
+    }
   }
 
   private send(ws: WebSocket, msg: ServerMessage): void {
