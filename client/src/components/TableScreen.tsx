@@ -1361,6 +1361,35 @@ export function TableScreen({
 
       <main className="table-stage-wrap" aria-label="Card table">
         <div className="felt-oval-arena" ref={arenaRef}>
+          {mySeat?.kind === 'human' &&
+            room.highestBid !== null &&
+            room.highestBidderSeatIndex !== null &&
+            getTeamForSeat(room.highestBidderSeatIndex) !== mySeat.team &&
+            (room.phase === 'bidding' ||
+              room.phase === 'trump_selection' ||
+              room.phase === 'playing' ||
+              room.phase === 'trick_resolution') && (
+              <div className="table-surrender-anchor">
+                <button
+                  type="button"
+                  className="table-surrender-btn"
+                  data-testid="surrender-btn"
+                  aria-label="Surrender"
+                  disabled={isDealing || isPaused}
+                  title={
+                    isPaused
+                      ? 'Surrender vote in progress'
+                      : 'Start team surrender vote'
+                  }
+                  onClick={() => {
+                    if (isDealing || isPaused) return;
+                    setSurrenderDialogOpen(true);
+                  }}
+                >
+                  Sur
+                </button>
+              </div>
+            )}
           <div className="felt-oval-surface" aria-hidden="true">
             <svg
               className="felt-neon-rim-svg"
@@ -1920,36 +1949,6 @@ export function TableScreen({
             );
           })()}
         </div>
-
-        {mySeat?.kind === 'human' &&
-          room.highestBid !== null &&
-          room.highestBidderSeatIndex !== null &&
-          getTeamForSeat(room.highestBidderSeatIndex) !== mySeat.team &&
-          (room.phase === 'bidding' ||
-            room.phase === 'trump_selection' ||
-            room.phase === 'playing' ||
-            room.phase === 'trick_resolution') && (
-            <div className="table-surrender-anchor">
-              <button
-                type="button"
-                className="table-surrender-btn"
-                data-testid="surrender-btn"
-                aria-label="Surrender"
-                disabled={isDealing || isPaused}
-                title={
-                  isPaused
-                    ? 'Surrender vote in progress'
-                    : 'Start team surrender vote'
-                }
-                onClick={() => {
-                  if (isDealing || isPaused) return;
-                  setSurrenderDialogOpen(true);
-                }}
-              >
-                Sur
-              </button>
-            </div>
-          )}
 
         <div className="table-emoji-anchor">
           {emojiCooldownMsg && (
