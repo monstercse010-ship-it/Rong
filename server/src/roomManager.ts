@@ -89,6 +89,7 @@ export interface RoomManagerOptions {
   botDelayMs?: number;
   botBidDelayMs?: number;
   botBidFirstDelayMs?: number;
+  botDealWaitMs?: number;
   bidPhaseMaxMs?: number;
   bidHoldMs?: number;
   numberOnlyDecisionMs?: number;
@@ -103,7 +104,7 @@ function parseDelayEnv(raw: string | undefined, fallback: number): number {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
 }
 
-export const BOT_MOVE_DELAY_MS = parseDelayEnv(process.env.BOT_MOVE_DELAY_MS, 3500);
+export const BOT_MOVE_DELAY_MS = parseDelayEnv(process.env.BOT_MOVE_DELAY_MS, 2500);
 export const EMOJI_COOLDOWN_MS = 3000;
 const ALLOWED_EMOJI = new Set<string>([
   '👍',
@@ -123,6 +124,11 @@ export const BOT_BID_FIRST_DELAY_MS = parseDelayEnv(
   process.env.BOT_BID_FIRST_DELAY_MS,
   SHARED_BOT_BID_FIRST_DELAY_MS,
 );
+/** Matches client card-dealing duration (~3.3s) so bots wait a full 5s after dealing ends. */
+export const BOT_BID_DEAL_WAIT_MS = parseDelayEnv(
+  process.env.BOT_BID_DEAL_WAIT_MS,
+  3300,
+);
 export const BID_PHASE_MAX_MS = parseDelayEnv(
   process.env.BID_PHASE_MAX_MS,
   SHARED_BID_PHASE_MAX_MS,
@@ -141,6 +147,7 @@ export class RoomManager {
   private botBidDelayMs: number;
   private hasCustomBotBidDelay: boolean;
   private botBidFirstDelayMs: number;
+  private botDealWaitMs: number;
   private bidPhaseMaxMs: number;
   private bidHoldMs: number;
   private numberOnlyDecisionMs: number;
@@ -160,6 +167,9 @@ export class RoomManager {
       (options?.botDelayMs !== undefined ? options.botDelayMs : BOT_BID_DELAY_MS);
     this.botBidFirstDelayMs =
       options?.botBidFirstDelayMs ?? BOT_BID_FIRST_DELAY_MS;
+    this.botDealWaitMs =
+      options?.botDealWaitMs ??
+      (options?.botBidFirstDelayMs !== undefined ? 0 : BOT_BID_DEAL_WAIT_MS);
     this.bidPhaseMaxMs = options?.bidPhaseMaxMs ?? BID_PHASE_MAX_MS;
     this.bidHoldMs = options?.bidHoldMs ?? BID_HOLD_MS;
     this.numberOnlyDecisionMs =
@@ -1261,12 +1271,19 @@ export class RoomManager {
       }
 
       const minReadyAt =
-        (match.biddingStartedAtMs ?? Date.now()) + this.botBidFirstDelayMs;
+        (match.biddingStartedAtMs ?? Date.now()) +
+        this.botBidFirstDelayMs +
+        this.botDealWaitMs;
       const remainingFirstWaitMs = Math.max(0, minReadyAt - Date.now());
+
+      const firstStaggerMs =
+        this.botBidFirstDelayMs >= 1000
+          ? Math.min(750, botOrdinal * 150) + Math.floor(Math.random() * 200)
+          : Math.min(25, botOrdinal * 5);
 
       const delayMs =
         prevSub === null
-          ? remainingFirstWaitMs + Math.floor(Math.random() * 501)
+          ? remainingFirstWaitMs + firstStaggerMs
           : this.hasCustomBotBidDelay
             ? Math.max(
                 5,

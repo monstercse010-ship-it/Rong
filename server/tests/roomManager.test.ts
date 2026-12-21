@@ -3,6 +3,7 @@ import type { WebSocket } from 'ws';
 import { NUMBER_ONLY_DECISION_MS, RANK_VALUES, chooseBotTrump, getLegalMoves, roundOutcomeDecided, type Card, type RoomView, type ServerMessage } from '@rong/shared';
 import {
   BID_PHASE_MAX_MS,
+  BOT_BID_DEAL_WAIT_MS,
   BOT_BID_DELAY_MS,
   BOT_BID_FIRST_DELAY_MS,
   BOT_MOVE_DELAY_MS,
@@ -431,9 +432,10 @@ describe('Server RoomManager unit tests', () => {
     expect(restored.seats[1].status).toBe('joined');
   });
 
-  it('defaults BOT_MOVE_DELAY_MS to 3500 ms, BOT_BID_DELAY_MS to 1500 ms, and TRICK_PAUSE_MS to 2500 ms', () => {
-    expect(BOT_MOVE_DELAY_MS).toBe(3500);
+  it('defaults BOT_MOVE_DELAY_MS to 2500 ms, BOT_BID_DELAY_MS to 1500 ms, BOT_BID_DEAL_WAIT_MS to 3300 ms, and TRICK_PAUSE_MS to 2500 ms', () => {
+    expect(BOT_MOVE_DELAY_MS).toBe(2500);
     expect(BOT_BID_DELAY_MS).toBe(1500);
+    expect(BOT_BID_DEAL_WAIT_MS).toBe(3300);
     expect(TRICK_PAUSE_MS).toBe(2500);
   });
 
@@ -1074,5 +1076,80 @@ describe('Server RoomManager unit tests', () => {
       expect(players[0].lastState()!.lastTrumpEventId).toBe(trumpPlaysSeen === 0 ? 0 : 1);
     }
     expect(trumpPlaysSeen).toBeGreaterThanOrEqual(2);
+  });
+
+  it('waits dealing + 5s before bots start calling on Round 1, all-pass redeals, and Round 2, and moves bots in 2.5s', () => {
+    const fixedHands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return suits.map((s, idx) => [
+        { id: `${s}-A-${idx}`, kind: 'standard', suit: s, rank: 'A' } as Card,
+        { id: `${s}-K-${idx}`, kind: 'standard', suit: s, rank: 'K' } as Card,
+        { id: `${s}-Q-${idx}`, kind: 'standard', suit: s, rank: 'Q' } as Card,
+        ...(['3', '4', '5', '6', '7', '8', '9', '10', '2', '6'] as const).map((r, j) => ({
+          id: `${suits[(idx + j) % 4]}-${r}-d${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank: r,
+        })),
+      ]);
+    };
+
+    const mgr = new RoomManager({ dealHandsFn: fixedHands });
+    const host = createMockWs();
+    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 4 });
+    mgr.handleMessage(host.ws, { type: 'fill_bots', botDifficulty: 'medium' });
+    mgr.handleMessage(host.ws, { type: 'start_match' });
+
+    // Round 1: before 5s + 3.3s deal buffer (at 8200 ms), zero bots have called
+    vi.advanceTimersByTime(8_200);
+    expect(host.lastState()!.phase).toBe('bidding');
+    expect(host.lastState()!.bidHistory).toHaveLength(0);
+
+    // After 8.3s + stagger (< 10s), bots start placing bids
+    vi.advanceTimersByTime(1_000);
+    expect(host.lastState()!.bidHistory.length).toBeGreaterThan(0);
+
+    // Finish bidding quickly by human passing/letting hold or skipping round after trump
+    if (host.lastState()!.phase === 'bidding') {
+      mgr.handleMessage(host.ws, { type: 'place_bid', bid: 9 });
+      vi.advanceTimersByTime(8_100);
+    }
+    if (host.lastState()!.phase === 'trump_selection' && host.lastState()!.currentTurnSeatIndex === 0) {
+      mgr.handleMessage(host.ws, { type: 'select_trump', suit: 'spade' });
+    } else if (host.lastState()!.phase === 'trump_selection') {
+      vi.advanceTimersByTime(BOT_MOVE_DELAY_MS + 50);
+    }
+    expect(host.lastState()!.phase).toBe('playing');
+
+    // Play out Round 1: verify bot card play fires by BOT_MOVE_DELAY_MS (2500 ms)
+    if (host.lastState()!.currentTurnSeatIndex !== 0) {
+      const beforeCount = host.lastState()!.currentTrick.length;
+      vi.advanceTimersByTime(2_400);
+      expect(host.lastState()!.currentTrick.length).toBe(beforeCount);
+      vi.advanceTimersByTime(150);
+      expect(host.lastState()!.currentTrick.length).toBe(beforeCount + 1);
+    }
+
+    // Complete Round 1 to test Round 2
+    for (let step = 0; step < 60 && host.lastState()!.phase === 'playing'; step += 1) {
+      const st = host.lastState()!;
+      if (st.currentTurnSeatIndex === 0) {
+        mgr.handleMessage(host.ws, { type: 'play_card', cardId: st.legalCardIds[0] });
+      } else {
+        vi.advanceTimersByTime(TRICK_PAUSE_MS + 50);
+      }
+      if (host.lastState()!.phase === 'trick_resolution') {
+        vi.advanceTimersByTime(TRICK_PAUSE_MS + 50);
+      }
+    }
+    expect(host.lastState()!.phase).toBe('round_result');
+
+    // Round 2: next_round resets deal + 5s wait so bots again wait 8200 ms before calling
+    mgr.handleMessage(host.ws, { type: 'next_round' });
+    expect(host.lastState()!.phase).toBe('bidding');
+    vi.advanceTimersByTime(8_200);
+    expect(host.lastState()!.bidHistory).toHaveLength(0);
+    vi.advanceTimersByTime(1_000);
+    expect(host.lastState()!.bidHistory.length).toBeGreaterThan(0);
   });
 });

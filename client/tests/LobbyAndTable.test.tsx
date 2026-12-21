@@ -855,8 +855,8 @@ describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () =>
     expect(onPlaceBid).toHaveBeenCalledWith('skip');
   });
 
-  it('keeps bot delay at 3500 ms, trick-end pause at 2500 ms, and human timers at 15s trump / 10s play / 10s bid', () => {
-    expect(BOT_MOVE_DELAY_MS).toBe(3500);
+  it('keeps bot delay at 2500 ms, trick-end pause at 2500 ms, and human timers at 15s trump / 10s play / 10s bid', () => {
+    expect(BOT_MOVE_DELAY_MS).toBe(2500);
     expect(TRICK_PAUSE_MS).toBe(2500);
     expect(TRUMP_SELECTION_MS).toBe(15_000);
     expect(PLAY_TURN_MS).toBe(10_000);

@@ -289,6 +289,7 @@ export function applyPureNumberOnlyDecision(
     rng,
     nowMs,
     decisionMs,
+    bidPhaseMaxMs,
     hands: options.nextHands,
     preserveRoundAndDealer: true,
     numberOnlyRedealCount: nextNumberOnlyRedealCount,
