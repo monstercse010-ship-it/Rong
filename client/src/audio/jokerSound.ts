@@ -25,7 +25,7 @@ function getAudioContextConstructor(): AudioCtxCtor | null {
   return win.AudioContext ?? win.webkitAudioContext ?? null;
 }
 
-function getOrCreateAudioContext(): AudioContext | null {
+export function getSharedSfxAudioContext(): AudioContext | null {
   if (sharedCtx && sharedCtx.state !== 'closed') {
     return sharedCtx;
   }
@@ -39,6 +39,10 @@ function getOrCreateAudioContext(): AudioContext | null {
   } catch {
     return null;
   }
+}
+
+function getOrCreateAudioContext(): AudioContext | null {
+  return getSharedSfxAudioContext();
 }
 
 function getOrCreateAudioElement(): HTMLAudioElement | null {

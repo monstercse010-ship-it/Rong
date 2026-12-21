@@ -2,6 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useGameSocket } from './hooks/useGameSocket';
 import { stopJokerSound, unlockJokerAudio } from './audio/jokerSound';
 import {
+  stopFirstTrumpSound,
+  unlockFirstTrumpAudio,
+} from './audio/firstTrumpSound';
+import {
   DEFAULT_MUSIC_VOLUME,
   clampVolume,
   syncBgMusic,
@@ -105,6 +109,7 @@ export function App() {
     if (typeof window === 'undefined') return;
     const handleUnlock = () => {
       unlockJokerAudio();
+      unlockFirstTrumpAudio();
       unlockBgMusic(
         audioPrefsRef.current.volume,
         audioPrefsRef.current.musicMuted,
@@ -149,6 +154,7 @@ export function App() {
       const nextSoundMuted = !prev.soundMuted;
       if (nextSoundMuted) {
         stopJokerSound();
+        stopFirstTrumpSound();
       }
       return { ...prev, soundMuted: nextSoundMuted };
     });

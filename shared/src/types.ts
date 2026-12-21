@@ -159,6 +159,7 @@ export interface RoomView {
   lastRoundSummary: RoundSummary | null;
   matchWinnerTeam: TeamId | null;
   lastJokerEventId?: number;
+  lastTrumpEventId?: number;
   statusMessage: string;
 }
 

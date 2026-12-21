@@ -31,6 +31,12 @@ import {
   resetBgMusicForTests,
   unlockBgMusic,
 } from '../src/audio/bgMusic';
+import {
+  FIRST_TRUMP_SOUND_URL,
+  playFirstTrumpSound,
+  resetFirstTrumpAudioForTests,
+  stopFirstTrumpSound,
+} from '../src/audio/firstTrumpSound';
 import { PRESET_AVATARS } from '../src/utils/avatars';
 
 function makeLobbySeats(): SeatInfo[] {
@@ -1464,6 +1470,125 @@ describe('Looping Background Music & Sound Bar Controls', () => {
       />,
     );
     expect(mockJokerEl.play).toHaveBeenCalledTimes(1);
+  });
+
+  it('plays /audio/first-trump.mp4 once on first trump of each round even when Music is Off, controlled only by SFX Sound button', () => {
+    resetBgMusicForTests();
+    resetFirstTrumpAudioForTests();
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockRejectedValue(new Error('skip network')) as unknown as typeof fetch;
+
+    const trumpAudioPath = path.resolve(__dirname, '../public/audio/first-trump.mp4');
+    expect(fs.existsSync(trumpAudioPath)).toBe(true);
+
+    const mockBgmEl = {
+      loop: false,
+      preload: 'none',
+      muted: false,
+      volume: 1,
+      paused: true,
+      load: vi.fn(),
+      play: vi.fn().mockImplementation(function (this: { paused: boolean }) {
+        this.paused = false;
+        return Promise.resolve();
+      }),
+      pause: vi.fn().mockImplementation(function (this: { paused: boolean }) {
+        this.paused = true;
+      }),
+    };
+    const mockTrumpEl = {
+      preload: 'none',
+      volume: 1,
+      currentTime: 0,
+      load: vi.fn(),
+      play: vi.fn().mockResolvedValue(undefined),
+      pause: vi.fn(),
+    };
+    const mockJokerEl = {
+      preload: 'none',
+      volume: 1,
+      currentTime: 0,
+      load: vi.fn(),
+      play: vi.fn().mockResolvedValue(undefined),
+      pause: vi.fn(),
+    };
+
+    window.Audio = vi.fn().mockImplementation((url: string) => {
+      if (url === BGM_URL) return mockBgmEl as unknown as HTMLAudioElement;
+      if (url === FIRST_TRUMP_SOUND_URL) return mockTrumpEl as unknown as HTMLAudioElement;
+      return mockJokerEl as unknown as HTMLAudioElement;
+    }) as unknown as typeof Audio;
+
+    try {
+      const { rerender } = render(
+        <TableScreen
+          room={makeBaseRoom({ phase: 'playing', roundNumber: 1, trumpSuit: 'spade', lastTrumpEventId: 0 })}
+          onPlaceBid={vi.fn()}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+
+      // Turn Music OFF first
+      fireEvent.click(screen.getByTestId('music-off-btn'));
+      expect(mockBgmEl.muted).toBe(true);
+
+      // First trump in Round 1 occurs -> plays first-trump.mp4 even with Music Off!
+      rerender(
+        <TableScreen
+          room={makeBaseRoom({ phase: 'playing', roundNumber: 1, trumpSuit: 'spade', lastTrumpEventId: 1 })}
+          onPlaceBid={vi.fn()}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+      expect(mockTrumpEl.play).toHaveBeenCalledTimes(1);
+
+      // Re-render without new event -> does not replay
+      rerender(
+        <TableScreen
+          room={makeBaseRoom({ phase: 'playing', roundNumber: 1, trumpSuit: 'spade', lastTrumpEventId: 1 })}
+          onPlaceBid={vi.fn()}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+      expect(mockTrumpEl.play).toHaveBeenCalledTimes(1);
+
+      // Muting Sound button stops first-trump SFX and prevents subsequent round SFX
+      fireEvent.click(screen.getByRole('button', { name: 'Mute sound' }));
+      expect(mockTrumpEl.pause).toHaveBeenCalled();
+
+      rerender(
+        <TableScreen
+          room={makeBaseRoom({ phase: 'playing', roundNumber: 2, trumpSuit: 'heart', lastTrumpEventId: 2 })}
+          onPlaceBid={vi.fn()}
+          onSelectTrump={vi.fn()}
+          onPlayCard={vi.fn()}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+      expect(mockTrumpEl.play).toHaveBeenCalledTimes(1);
+
+      // Direct API respects muted parameter cleanly
+      playFirstTrumpSound(true);
+      expect(mockTrumpEl.play).toHaveBeenCalledTimes(1);
+      stopFirstTrumpSound();
+    } finally {
+      globalThis.fetch = origFetch;
+      resetFirstTrumpAudioForTests();
+    }
   });
 });
 

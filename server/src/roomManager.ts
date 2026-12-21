@@ -73,6 +73,7 @@ interface RoomInternal {
   botTimers: Map<number, ReturnType<typeof setTimeout>>;
   transitionTimer: ReturnType<typeof setTimeout> | null;
   lastJokerEventId: number;
+  lastTrumpEventId: number;
   lastEmojiEventId: number;
   lastEmojiSentAtMs: Map<number, number>;
 }
@@ -312,6 +313,7 @@ export class RoomManager {
       botTimers: new Map(),
       transitionTimer: null,
       lastJokerEventId: 0,
+      lastTrumpEventId: 0,
       lastEmojiEventId: 0,
       lastEmojiSentAtMs: new Map(),
     };
@@ -973,6 +975,18 @@ export class RoomManager {
     if (lastPlayedCard?.kind === 'joker') {
       room.lastJokerEventId += 1;
     }
+    if (
+      next.trumpSuit !== null &&
+      lastPlayedCard?.kind === 'standard' &&
+      lastPlayedCard.suit === next.trumpSuit
+    ) {
+      const priorTrumpPlayed = next.playedCards
+        .slice(0, -1)
+        .some((c) => c.kind === 'standard' && c.suit === next.trumpSuit);
+      if (!priorTrumpPlayed) {
+        room.lastTrumpEventId += 1;
+      }
+    }
 
     const trickCompleted =
       next.trickNumber > prevTrickNum ||
@@ -1516,6 +1530,7 @@ export class RoomManager {
       lastRoundSummary: room.lastRoundSummary,
       matchWinnerTeam: match?.matchWinnerTeam ?? null,
       lastJokerEventId: room.lastJokerEventId,
+      lastTrumpEventId: room.lastTrumpEventId,
       statusMessage: room.statusMessage,
     };
   }

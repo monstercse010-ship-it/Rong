@@ -22,6 +22,11 @@ import {
   unlockJokerAudio,
 } from '../audio/jokerSound';
 import {
+  playFirstTrumpSound,
+  stopFirstTrumpSound,
+  unlockFirstTrumpAudio,
+} from '../audio/firstTrumpSound';
+import {
   DEFAULT_MUSIC_VOLUME,
   clampVolume,
   syncBgMusic,
@@ -761,6 +766,7 @@ export function TableScreen({
 
   const handleToggleSoundMute = () => {
     unlockJokerAudio();
+    unlockFirstTrumpAudio();
     if (onToggleSoundMute) {
       onToggleSoundMute();
       return;
@@ -769,6 +775,7 @@ export function TableScreen({
       const nextSoundMuted = !prev;
       if (nextSoundMuted) {
         stopJokerSound();
+        stopFirstTrumpSound();
       }
       return nextSoundMuted;
     });
@@ -777,6 +784,11 @@ export function TableScreen({
   const seenJokerEventRef = useRef<{ roomCode: string; eventId: number }>({
     roomCode: room.roomCode,
     eventId: room.lastJokerEventId ?? 0,
+  });
+
+  const seenTrumpEventRef = useRef<{ roomCode: string; eventId: number }>({
+    roomCode: room.roomCode,
+    eventId: room.lastTrumpEventId ?? 0,
   });
 
   useEffect(() => {
@@ -951,6 +963,13 @@ export function TableScreen({
         `${room.roomCode}:${room.roundNumber}:${room.trickNumber}:${play.seatIndex}:${play.card.id}`,
     );
 
+  const hasTrumpInDisplayedTrick =
+    room.trumpSuit !== null &&
+    (room.phase === 'playing' || room.phase === 'trick_resolution') &&
+    displayedTrick.some(
+      (play) => play.card.kind === 'standard' && play.card.suit === room.trumpSuit,
+    );
+
   const seenTrickJokersRef = useRef<{
     roomCode: string;
     keys: Set<string>;
@@ -959,11 +978,22 @@ export function TableScreen({
     keys: new Set(trickJokerKeys),
   });
 
-  // Create/resume AudioContext & unlock looping BGM + /audio/joker.mp4 on first interaction.
+  const seenRoundFirstTrumpRef = useRef<{
+    roomCode: string;
+    roundNumber: number;
+    triggered: boolean;
+  }>({
+    roomCode: room.roomCode,
+    roundNumber: room.roundNumber,
+    triggered: hasTrumpInDisplayedTrick,
+  });
+
+  // Create/resume AudioContext & unlock looping BGM + SFX assets on first interaction.
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const handleFirstGesture = () => {
       unlockJokerAudio();
+      unlockFirstTrumpAudio();
       unlockBgMusic(effectiveVolume, musicMutedRef.current);
       window.removeEventListener('pointerdown', handleFirstGesture);
       window.removeEventListener('touchstart', handleFirstGesture);
@@ -992,6 +1022,19 @@ export function TableScreen({
     }
   }, [room.roomCode, room.lastJokerEventId]);
 
+  // Play first-trump sound effect once per round on the first trump card played (controlled by SFX mute, never Music mute).
+  useEffect(() => {
+    const nextId = room.lastTrumpEventId ?? 0;
+    if (seenTrumpEventRef.current.roomCode !== room.roomCode) {
+      seenTrumpEventRef.current = { roomCode: room.roomCode, eventId: nextId };
+      return;
+    }
+    if (nextId > seenTrumpEventRef.current.eventId) {
+      seenTrumpEventRef.current.eventId = nextId;
+      playFirstTrumpSound(soundMutedRef.current);
+    }
+  }, [room.roomCode, room.lastTrumpEventId]);
+
   // Fallback detector when connected to a server without lastJokerEventId: play once per newly seen Joker play.
   const trickJokerKeySig = trickJokerKeys.join('|');
   useEffect(() => {
@@ -1016,6 +1059,29 @@ export function TableScreen({
       playJokerSound(soundMutedRef.current);
     }
   }, [room.roomCode, room.lastJokerEventId, trickJokerKeySig]);
+
+  // Fallback detector when connected to a server without lastTrumpEventId: play once per round on first trump play.
+  useEffect(() => {
+    if (room.lastTrumpEventId !== undefined) {
+      return;
+    }
+    const prev = seenRoundFirstTrumpRef.current;
+    if (prev.roomCode !== room.roomCode || prev.roundNumber !== room.roundNumber) {
+      seenRoundFirstTrumpRef.current = {
+        roomCode: room.roomCode,
+        roundNumber: room.roundNumber,
+        triggered: hasTrumpInDisplayedTrick,
+      };
+      if (hasTrumpInDisplayedTrick) {
+        playFirstTrumpSound(soundMutedRef.current);
+      }
+      return;
+    }
+    if (!prev.triggered && hasTrumpInDisplayedTrick) {
+      prev.triggered = true;
+      playFirstTrumpSound(soundMutedRef.current);
+    }
+  }, [room.roomCode, room.roundNumber, room.lastTrumpEventId, hasTrumpInDisplayedTrick]);
 
   const validBidsSig = validBids.join(',');
   useEffect(() => {

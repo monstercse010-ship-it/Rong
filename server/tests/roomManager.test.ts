@@ -1032,4 +1032,47 @@ describe('Server RoomManager unit tests', () => {
     });
     expect(players[0].errors().at(-1)).toMatch(/wait a moment/i);
   });
+
+  it('increments lastTrumpEventId once per round on the first trump card played (by any seat)', () => {
+    const mgr = new RoomManager();
+    const players = Array.from({ length: 4 }, () => createMockWs());
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    const code = players[0].lastState()!.roomCode;
+    for (let i = 1; i < 4; i += 1) {
+      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}` });
+    }
+    mgr.handleMessage(players[0].ws, { type: 'start_match' });
+    mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
+    mgr.handleMessage(players[1].ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(players[2].ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(players[3].ws, { type: 'place_bid', bid: 'skip' });
+    mgr.handleMessage(players[0].ws, { type: 'select_trump', suit: 'spade' });
+
+    expect(players[0].lastState()!.lastTrumpEventId).toBe(0);
+
+    let trumpPlaysSeen = 0;
+    for (let step = 0; step < 52 && trumpPlaysSeen < 2; step += 1) {
+      const state = players[0].lastState()!;
+      const turnSeat = state.currentTurnSeatIndex;
+      if (turnSeat === null) {
+        vi.advanceTimersByTime(TRICK_PAUSE_MS + 50);
+        continue;
+      }
+      const actor = players[turnSeat];
+      const actorState = actor.lastState()!;
+      const legalIds = actorState.legalCardIds;
+      const trumpId = legalIds.find((id) => id.startsWith('spade-'));
+      const nonTrumpId = legalIds.find((id) => !id.startsWith('spade-'));
+
+      // Play non-trump while possible on step 0, then let whoever holds first trump play it
+      const chosenId = step === 0 && nonTrumpId ? nonTrumpId : (trumpId ?? legalIds[0]);
+      if (chosenId.startsWith('spade-')) {
+        trumpPlaysSeen += 1;
+      }
+      mgr.handleMessage(actor.ws, { type: 'play_card', cardId: chosenId });
+      // Must increment exactly once on the 1st trump card, and remain 1 on the 2nd trump card in the same round
+      expect(players[0].lastState()!.lastTrumpEventId).toBe(trumpPlaysSeen === 0 ? 0 : 1);
+    }
+    expect(trumpPlaysSeen).toBeGreaterThanOrEqual(2);
+  });
 });
