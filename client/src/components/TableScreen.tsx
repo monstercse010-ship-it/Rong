@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import {
   BID_PHASE_MAX_MS,
   HOLD_MS,
@@ -602,6 +602,12 @@ export function TableScreen({
     >
   >({});
   const lastEmojiSentAtRef = useRef<number>(0);
+  const localEmojiSeqRef = useRef<number>(0);
+  const lastLocalEmojiRef = useRef<{
+    seatIndex: number;
+    emoji: string;
+    atMs: number;
+  } | null>(null);
   const emojiTimersRef = useRef<
     Map<number, { fade?: ReturnType<typeof setTimeout>; clear: ReturnType<typeof setTimeout> }>
   >(new Map());
@@ -672,6 +678,69 @@ export function TableScreen({
     }
   }, [emojiDialogMode]);
 
+  const showEmojiBubble = useCallback(
+    (displaySeatIndex: number, emoji: string, eventId: number) => {
+      const prevTimers = emojiTimersRef.current.get(displaySeatIndex);
+      if (prevTimers) {
+        if (prevTimers.fade) clearTimeout(prevTimers.fade);
+        clearTimeout(prevTimers.clear);
+      }
+
+      setVisibleEmojis((prev) => ({
+        ...prev,
+        [displaySeatIndex]: { emoji, eventId, fading: false },
+      }));
+
+      const prefersReducedMotion =
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+      if (prefersReducedMotion) {
+        const clearTimer = setTimeout(() => {
+          setVisibleEmojis((prev) => {
+            const cur = prev[displaySeatIndex];
+            if (!cur || cur.eventId !== eventId) return prev;
+            const next = { ...prev };
+            delete next[displaySeatIndex];
+            return next;
+          });
+          emojiTimersRef.current.delete(displaySeatIndex);
+        }, 2000);
+        emojiTimersRef.current.set(displaySeatIndex, { clear: clearTimer });
+        return;
+      }
+
+      const fadeTimer = setTimeout(() => {
+        setVisibleEmojis((prev) => {
+          const cur = prev[displaySeatIndex];
+          if (!cur || cur.eventId !== eventId) return prev;
+          return {
+            ...prev,
+            [displaySeatIndex]: { ...cur, fading: true },
+          };
+        });
+      }, 2000);
+
+      const clearTimer = setTimeout(() => {
+        setVisibleEmojis((prev) => {
+          const cur = prev[displaySeatIndex];
+          if (!cur || cur.eventId !== eventId) return prev;
+          const next = { ...prev };
+          delete next[displaySeatIndex];
+          return next;
+        });
+        emojiTimersRef.current.delete(displaySeatIndex);
+      }, 2300);
+
+      emojiTimersRef.current.set(displaySeatIndex, {
+        fade: fadeTimer,
+        clear: clearTimer,
+      });
+    },
+    [],
+  );
+
   useEffect(() => {
     if (!lastEmojiReaction) return;
     const { senderSeatIndex, recipientSeatIndex, emoji, eventId } =
@@ -683,61 +752,20 @@ export function TableScreen({
         ? recipientSeatIndex
         : senderSeatIndex;
 
-    const prevTimers = emojiTimersRef.current.get(displaySeatIndex);
-    if (prevTimers) {
-      if (prevTimers.fade) clearTimeout(prevTimers.fade);
-      clearTimeout(prevTimers.clear);
-    }
-
-    setVisibleEmojis((prev) => ({
-      ...prev,
-      [displaySeatIndex]: { emoji, eventId, fading: false },
-    }));
-
-    const prefersReducedMotion =
-      typeof window !== 'undefined' &&
-      typeof window.matchMedia === 'function' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReducedMotion) {
-      const clearTimer = setTimeout(() => {
-        setVisibleEmojis((prev) => {
-          const cur = prev[displaySeatIndex];
-          if (!cur || cur.eventId !== eventId) return prev;
-          const next = { ...prev };
-          delete next[displaySeatIndex];
-          return next;
-        });
-        emojiTimersRef.current.delete(displaySeatIndex);
-      }, 2000);
-      emojiTimersRef.current.set(displaySeatIndex, { clear: clearTimer });
+    const recentLocal = lastLocalEmojiRef.current;
+    if (
+      recentLocal &&
+      senderSeatIndex === mySeatIndex &&
+      recentLocal.seatIndex === displaySeatIndex &&
+      recentLocal.emoji === emoji &&
+      Date.now() - recentLocal.atMs < 1800
+    ) {
+      lastLocalEmojiRef.current = null;
       return;
     }
 
-    const fadeTimer = setTimeout(() => {
-      setVisibleEmojis((prev) => {
-        const cur = prev[displaySeatIndex];
-        if (!cur || cur.eventId !== eventId) return prev;
-        return {
-          ...prev,
-          [displaySeatIndex]: { ...cur, fading: true },
-        };
-      });
-    }, 2000);
-
-    const clearTimer = setTimeout(() => {
-      setVisibleEmojis((prev) => {
-        const cur = prev[displaySeatIndex];
-        if (!cur || cur.eventId !== eventId) return prev;
-        const next = { ...prev };
-        delete next[displaySeatIndex];
-        return next;
-      });
-      emojiTimersRef.current.delete(displaySeatIndex);
-    }, 2300);
-
-    emojiTimersRef.current.set(displaySeatIndex, { fade: fadeTimer, clear: clearTimer });
-  }, [lastEmojiReaction]);
+    showEmojiBubble(displaySeatIndex, emoji, eventId);
+  }, [lastEmojiReaction, mySeatIndex, showEmojiBubble]);
 
   useEffect(() => {
     const timersMap = emojiTimersRef.current;
@@ -1806,6 +1834,39 @@ export function TableScreen({
         </div>
 
         <div className="emoji-step-panel">
+          <div className="emoji-target-pills" role="group" aria-label="Target player">
+            <button
+              type="button"
+              className={`emoji-target-pill ${emojiDialogMode?.kind === 'broadcast' ? 'is-selected' : ''}`}
+              onClick={() => setEmojiDialogMode({ kind: 'broadcast' })}
+            >
+              Table
+            </button>
+            {room.seats
+              .filter((s) => s.seatIndex !== mySeatIndex && s.kind !== 'empty')
+              .map((s) => {
+                const selected =
+                  emojiDialogMode?.kind === 'target' &&
+                  emojiDialogMode.recipientSeatIndex === s.seatIndex;
+                return (
+                  <button
+                    key={s.seatIndex}
+                    type="button"
+                    className={`emoji-target-pill ${selected ? 'is-selected' : ''}`}
+                    onClick={() =>
+                      setEmojiDialogMode({
+                        kind: 'target',
+                        recipientSeatIndex: s.seatIndex,
+                        recipientName: s.name,
+                      })
+                    }
+                  >
+                    {s.name}
+                  </button>
+                );
+              })}
+          </div>
+
           <div className="emoji-grid" data-testid="emoji-grid">
             {FIXED_EMOJI_LIST.map((emoji) => (
               <button
@@ -1827,6 +1888,17 @@ export function TableScreen({
                     return;
                   }
                   lastEmojiSentAtRef.current = now;
+                  const displaySeat =
+                    emojiDialogMode.kind === 'target'
+                      ? emojiDialogMode.recipientSeatIndex
+                      : mySeatIndex;
+                  lastLocalEmojiRef.current = {
+                    seatIndex: displaySeat,
+                    emoji,
+                    atMs: now,
+                  };
+                  localEmojiSeqRef.current += 1;
+                  showEmojiBubble(displaySeat, emoji, -localEmojiSeqRef.current);
                   if (emojiDialogMode.kind === 'target') {
                     onSendEmoji?.(
                       'broadcast',

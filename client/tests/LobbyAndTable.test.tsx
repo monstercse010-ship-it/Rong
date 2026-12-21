@@ -2433,6 +2433,8 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
       fireEvent.click(within(targetDlg).getByRole('button', { name: 'Send 😂' }));
       expect(onSendEmoji).toHaveBeenCalledWith('broadcast', '😂', 1);
       expect(targetDlg).not.toHaveAttribute('open');
+      // Immediately visible above Bob's seat (optimistic display before server echo)
+      expect(screen.getByTestId('seat-emoji-2')).toHaveTextContent('😂');
     } finally {
       vi.useRealTimers();
     }
