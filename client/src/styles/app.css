@@ -2483,9 +2483,193 @@ button.table-seat-avatar.is-editable-avatar:hover {
   opacity: 0;
 }
 
+/* 1.5s Directional Emoji Arc & Golden Sparkle Trail */
+@keyframes emojiTrailDraw {
+  0% {
+    stroke-dashoffset: 1;
+    opacity: 0.95;
+  }
+  58% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  85% {
+    stroke-dashoffset: 0;
+    opacity: 0.72;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes emojiBurstFade {
+  0% {
+    opacity: 0;
+    transform: scale(0.45);
+  }
+  25% {
+    opacity: 0.95;
+    transform: scale(1.1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+
+@keyframes emojiImpactStar {
+  0%,
+  38% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  56% {
+    opacity: 1;
+    transform: scale(1.25) rotate(22deg);
+  }
+  82% {
+    opacity: 0.85;
+    transform: scale(0.95) rotate(45deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.4) rotate(60deg);
+  }
+}
+
+@keyframes emojiSparkleDot {
+  0%,
+  20% {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+}
+
+@keyframes emojiFlightPill {
+  0% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(6px) scale(0.9);
+  }
+  14% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-50%) translateY(-4px) scale(0.96);
+  }
+}
+
+.emoji-flight-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 28;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.emoji-flight-svg {
+  inline-size: 100%;
+  block-size: 100%;
+  overflow: visible;
+  display: block;
+}
+
+.emoji-flight-glow-path,
+.emoji-flight-core-path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: emojiTrailDraw 1.5s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.emoji-flight-origin-burst {
+  fill: rgba(251, 191, 36, 0.42);
+  stroke: rgba(254, 240, 138, 0.85);
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: emojiBurstFade 1.5s ease-out forwards;
+}
+
+.emoji-flight-impact-ring {
+  fill: rgba(251, 191, 36, 0.25);
+  stroke: rgba(254, 240, 138, 0.78);
+  stroke-width: 1.5;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: emojiImpactStar 1.5s ease-out forwards;
+}
+
+.emoji-flight-impact-star {
+  fill: #fef08a;
+  stroke: #f59e0b;
+  stroke-width: 1;
+  filter: drop-shadow(0 0 10px rgba(251, 191, 36, 0.95));
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: emojiImpactStar 1.5s ease-out forwards;
+}
+
+.emoji-flight-spark-dot {
+  fill: #fef08a;
+  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.95));
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: emojiSparkleDot 1.4s ease-in-out forwards;
+}
+
+.emoji-flight-comet {
+  filter: drop-shadow(0 0 10px rgba(254, 240, 138, 0.98));
+}
+
+.emoji-flight-label {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-end: 78px;
+  transform: translateX(-50%);
+  padding: 0.24rem 0.72rem;
+  border-radius: 999px;
+  background: rgba(15, 10, 34, 0.88);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  color: #f8fafc;
+  font-size: 0.76rem;
+  font-weight: 700;
+  white-space: nowrap;
+  box-shadow:
+    0 4px 14px rgba(0, 0, 0, 0.55),
+    0 0 12px rgba(251, 191, 36, 0.24);
+  animation: emojiFlightPill 1.5s ease-out forwards;
+}
+
+.table-page.is-mobile .emoji-flight-label {
+  inset-block-end: 66px;
+  font-size: 0.72rem;
+  padding: 0.2rem 0.6rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .seat-emoji-bubble,
-  .seat-emoji-sparkle {
+  .seat-emoji-sparkle,
+  .emoji-flight-glow-path,
+  .emoji-flight-core-path,
+  .emoji-flight-origin-burst,
+  .emoji-flight-impact-ring,
+  .emoji-flight-impact-star,
+  .emoji-flight-spark-dot,
+  .emoji-flight-label {
     transition: none;
     animation: none;
   }

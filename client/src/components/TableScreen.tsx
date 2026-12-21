@@ -265,6 +265,99 @@ function formatStatusLine(
   return room.statusMessage;
 }
 
+export const EMOJI_DISPLAY_MS = 4000;
+export const EMOJI_FADE_MS = 300;
+export const EMOJI_FLIGHT_MS = 1500;
+
+function getSeatAvatarPoint(
+  slot: TableSlot,
+  arenaWidth: number,
+  arenaHeight: number,
+  isMobile: boolean,
+): { x: number; y: number } {
+  const sideInset = isMobile ? 40 : 37;
+  const sideUpperPct = isMobile ? 0.24 : 0.28;
+  const sideLowerPct = isMobile ? 0.74 : 0.68;
+  switch (slot) {
+    case 'bottom-center':
+      return { x: arenaWidth * 0.5, y: Math.max(40, arenaHeight - 50) };
+    case 'top-center':
+      return { x: arenaWidth * 0.5, y: isMobile ? 22 : 28 };
+    case 'lower-left':
+      return { x: sideInset, y: arenaHeight * sideLowerPct - 18 };
+    case 'upper-left':
+      return { x: sideInset, y: arenaHeight * sideUpperPct - 18 };
+    case 'upper-right':
+      return { x: arenaWidth - sideInset, y: arenaHeight * sideUpperPct - 18 };
+    case 'lower-right':
+      return { x: arenaWidth - sideInset, y: arenaHeight * sideLowerPct - 18 };
+  }
+}
+
+function getEmojiArcGeometry(
+  fromSlot: TableSlot,
+  toSlot: TableSlot,
+  arenaWidth: number,
+  arenaHeight: number,
+  isMobile: boolean,
+): {
+  x1: number;
+  y1: number;
+  cx: number;
+  cy: number;
+  x2: number;
+  y2: number;
+  path: string;
+  sparkles: Array<{ x: number; y: number; size: number }>;
+} {
+  const w = Math.max(240, arenaWidth);
+  const h = Math.max(240, arenaHeight);
+  const start = getSeatAvatarPoint(fromSlot, w, h, isMobile);
+  const end = getSeatAvatarPoint(toSlot, w, h, isMobile);
+  const mx = (start.x + end.x) / 2;
+  const my = (start.y + end.y) / 2;
+  const vx = mx - w * 0.5;
+  const vy = my - h * 0.5;
+  const centerDist = Math.hypot(vx, vy);
+
+  let cx = mx;
+  let cy = my;
+  if (centerDist > 36) {
+    // Bow smoothly toward the inner neon rim for adjacent / side arcs (matches reference swoosh).
+    cx = Math.max(18, Math.min(w - 18, mx + vx * 0.34));
+    cy = Math.max(18, Math.min(h - 18, my + vy * 0.34));
+  } else {
+    // Opposite seats: arc gracefully beside the center Bid circle.
+    cx = Math.max(24, Math.min(w - 24, mx + w * 0.22));
+    cy = my;
+  }
+
+  const evalQuad = (t: number) => {
+    const inv = 1 - t;
+    return {
+      x: inv * inv * start.x + 2 * inv * t * cx + t * t * end.x,
+      y: inv * inv * start.y + 2 * inv * t * cy + t * t * end.y,
+    };
+  };
+
+  const sparkles = [0.2, 0.42, 0.65, 0.85].map((t, i) => {
+    const pt = evalQuad(t);
+    return { x: pt.x, y: pt.y, size: i % 2 === 0 ? 5.5 : 4 };
+  });
+
+  const path = `M ${start.x.toFixed(1)} ${start.y.toFixed(1)} Q ${cx.toFixed(1)} ${cy.toFixed(1)} ${end.x.toFixed(1)} ${end.y.toFixed(1)}`;
+  return {
+    x1: start.x,
+    y1: start.y,
+    cx,
+    cy,
+    x2: end.x,
+    y2: end.y,
+    path,
+    sparkles,
+  };
+}
+
 function getDealArcGeometry(
   slot: TableSlot,
   roundCardIndex: number,
@@ -601,6 +694,12 @@ export function TableScreen({
       { emoji: string; eventId: number; fading: boolean }
     >
   >({});
+  const [activeEmojiFlight, setActiveEmojiFlight] = useState<{
+    eventId: number;
+    senderSeatIndex: number;
+    recipientSeatIndex: number;
+    emoji: string;
+  } | null>(null);
   const lastEmojiSentAtRef = useRef<number>(0);
   const localEmojiSeqRef = useRef<number>(0);
   const lastLocalEmojiRef = useRef<{
@@ -611,6 +710,7 @@ export function TableScreen({
   const emojiTimersRef = useRef<
     Map<number, { fade?: ReturnType<typeof setTimeout>; clear: ReturnType<typeof setTimeout> }>
   >(new Map());
+  const emojiFlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const emojiDialogRef = useRef<HTMLDialogElement | null>(null);
   const [avatarSeatToEdit, setAvatarSeatToEdit] = useState<number | null>(null);
@@ -679,7 +779,13 @@ export function TableScreen({
   }, [emojiDialogMode]);
 
   const showEmojiBubble = useCallback(
-    (displaySeatIndex: number, emoji: string, eventId: number) => {
+    (
+      displaySeatIndex: number,
+      emoji: string,
+      eventId: number,
+      senderSeatIndex?: number,
+      recipientSeatIndex?: number | null,
+    ) => {
       const prevTimers = emojiTimersRef.current.get(displaySeatIndex);
       if (prevTimers) {
         if (prevTimers.fade) clearTimeout(prevTimers.fade);
@@ -690,6 +796,30 @@ export function TableScreen({
         ...prev,
         [displaySeatIndex]: { emoji, eventId, fading: false },
       }));
+
+      // Start the 1.5s directional trail animation when sending to another player's seat.
+      if (
+        senderSeatIndex !== undefined &&
+        recipientSeatIndex !== null &&
+        recipientSeatIndex !== undefined &&
+        senderSeatIndex !== recipientSeatIndex
+      ) {
+        if (emojiFlightTimerRef.current) {
+          clearTimeout(emojiFlightTimerRef.current);
+        }
+        setActiveEmojiFlight({
+          eventId,
+          senderSeatIndex,
+          recipientSeatIndex,
+          emoji,
+        });
+        emojiFlightTimerRef.current = setTimeout(() => {
+          setActiveEmojiFlight((cur) =>
+            cur && cur.eventId === eventId ? null : cur,
+          );
+          emojiFlightTimerRef.current = null;
+        }, EMOJI_FLIGHT_MS);
+      }
 
       const prefersReducedMotion =
         typeof window !== 'undefined' &&
@@ -706,7 +836,7 @@ export function TableScreen({
             return next;
           });
           emojiTimersRef.current.delete(displaySeatIndex);
-        }, 2000);
+        }, EMOJI_DISPLAY_MS);
         emojiTimersRef.current.set(displaySeatIndex, { clear: clearTimer });
         return;
       }
@@ -720,7 +850,7 @@ export function TableScreen({
             [displaySeatIndex]: { ...cur, fading: true },
           };
         });
-      }, 2000);
+      }, EMOJI_DISPLAY_MS);
 
       const clearTimer = setTimeout(() => {
         setVisibleEmojis((prev) => {
@@ -731,7 +861,7 @@ export function TableScreen({
           return next;
         });
         emojiTimersRef.current.delete(displaySeatIndex);
-      }, 2300);
+      }, EMOJI_DISPLAY_MS + EMOJI_FADE_MS);
 
       emojiTimersRef.current.set(displaySeatIndex, {
         fade: fadeTimer,
@@ -764,7 +894,13 @@ export function TableScreen({
       return;
     }
 
-    showEmojiBubble(displaySeatIndex, emoji, eventId);
+    showEmojiBubble(
+      displaySeatIndex,
+      emoji,
+      eventId,
+      senderSeatIndex,
+      recipientSeatIndex,
+    );
   }, [lastEmojiReaction, mySeatIndex, showEmojiBubble]);
 
   useEffect(() => {
@@ -775,6 +911,9 @@ export function TableScreen({
         clearTimeout(entry.clear);
       }
       timersMap.clear();
+      if (emojiFlightTimerRef.current) {
+        clearTimeout(emojiFlightTimerRef.current);
+      }
       if (cooldownTimerRef.current) {
         clearTimeout(cooldownTimerRef.current);
       }
@@ -1521,6 +1660,137 @@ export function TableScreen({
               })}
             </div>
           )}
+
+          {activeEmojiFlight && (() => {
+            const fromOffset =
+              (activeEmojiFlight.senderSeatIndex - mySeatIndex + room.mode) % room.mode;
+            const toOffset =
+              (activeEmojiFlight.recipientSeatIndex - mySeatIndex + room.mode) % room.mode;
+            const fromSlot = getTableSlot(fromOffset, room.mode);
+            const toSlot = getTableSlot(toOffset, room.mode);
+            const w = Math.max(240, arenaSize.width);
+            const h = Math.max(240, arenaSize.height);
+            const arc = getEmojiArcGeometry(fromSlot, toSlot, w, h, isMobile);
+            const senderName =
+              activeEmojiFlight.senderSeatIndex === mySeatIndex
+                ? 'You'
+                : (room.seats[activeEmojiFlight.senderSeatIndex]?.name ?? 'Player');
+            const recipientName =
+              activeEmojiFlight.recipientSeatIndex === mySeatIndex
+                ? 'You'
+                : (room.seats[activeEmojiFlight.recipientSeatIndex]?.name ?? 'Player');
+            const gradId = `emoji-trail-grad-${activeEmojiFlight.eventId}`;
+            const blurId = `emoji-trail-blur-${activeEmojiFlight.eventId}`;
+
+            return (
+              <div
+                key={`emoji-flight-${activeEmojiFlight.eventId}`}
+                className="emoji-flight-layer"
+                data-testid="emoji-flight-layer"
+                data-from-seat={activeEmojiFlight.senderSeatIndex + 1}
+                data-to-seat={activeEmojiFlight.recipientSeatIndex + 1}
+                aria-hidden="true"
+              >
+                <svg
+                  className="emoji-flight-svg"
+                  viewBox={`0 0 ${w} ${h}`}
+                  preserveAspectRatio="none"
+                >
+                  <defs>
+                    <linearGradient
+                      id={gradId}
+                      gradientUnits="userSpaceOnUse"
+                      x1={arc.x1}
+                      y1={arc.y1}
+                      x2={arc.x2}
+                      y2={arc.y2}
+                    >
+                      <stop offset="0%" stopColor="#fde68a" stopOpacity="0.18" />
+                      <stop offset="55%" stopColor="#f59e0b" stopOpacity="0.82" />
+                      <stop offset="100%" stopColor="#fef08a" stopOpacity="1" />
+                    </linearGradient>
+                    <filter id={blurId} x="-20%" y="-20%" width="140%" height="140%">
+                      <feGaussianBlur stdDeviation="4.5" />
+                    </filter>
+                  </defs>
+
+                  {/* Sender golden radial launch burst */}
+                  <circle
+                    cx={arc.x1}
+                    cy={arc.y1}
+                    r="26"
+                    className="emoji-flight-origin-burst"
+                  />
+
+                  {/* Outer soft golden ribbon glow */}
+                  <path
+                    d={arc.path}
+                    fill="none"
+                    stroke={`url(#${gradId})`}
+                    strokeWidth="11"
+                    strokeLinecap="round"
+                    filter={`url(#${blurId})`}
+                    pathLength={1}
+                    className="emoji-flight-glow-path"
+                  />
+
+                  {/* Crisp bright golden comet trail */}
+                  <path
+                    d={arc.path}
+                    fill="none"
+                    stroke={`url(#${gradId})`}
+                    strokeWidth="3.2"
+                    strokeLinecap="round"
+                    pathLength={1}
+                    className="emoji-flight-core-path"
+                  />
+
+                  {/* Trailing sparkles along the curve */}
+                  {arc.sparkles.map((sp, sIdx) => (
+                    <circle
+                      key={sIdx}
+                      cx={sp.x}
+                      cy={sp.y}
+                      r={sp.size}
+                      className="emoji-flight-spark-dot"
+                      style={{ animationDelay: `${sIdx * 120}ms` }}
+                    />
+                  ))}
+
+                  {/* Traveling golden star core along the curve */}
+                  <g className="emoji-flight-comet">
+                    <animateMotion
+                      dur="0.78s"
+                      fill="freeze"
+                      path={arc.path}
+                    />
+                    <path
+                      d="M0,-10 L2.6,-2.6 L10,0 L2.6,2.6 L0,10 L-2.6,2.6 L-10,0 L-2.6,-2.6 Z"
+                      fill="#fef08a"
+                      stroke="#f59e0b"
+                      strokeWidth="1"
+                    />
+                  </g>
+
+                  {/* Target arrival starburst */}
+                  <g transform={`translate(${arc.x2.toFixed(1)}, ${arc.y2.toFixed(1)})`}>
+                    <circle r="24" className="emoji-flight-impact-ring" />
+                    <path
+                      d="M0,-15 L3.6,-3.6 L15,0 L3.6,3.6 L0,15 L-3.6,3.6 L-15,0 L-3.6,-3.6 Z"
+                      className="emoji-flight-impact-star"
+                    />
+                  </g>
+                </svg>
+
+                <span
+                  className="emoji-flight-label"
+                  data-testid="emoji-flight-label"
+                >
+                  {senderName} → {recipientName} {activeEmojiFlight.emoji}
+                </span>
+              </div>
+            );
+          })()}
         </div>
 
         <div className="table-emoji-anchor">
@@ -1898,7 +2168,15 @@ export function TableScreen({
                     atMs: now,
                   };
                   localEmojiSeqRef.current += 1;
-                  showEmojiBubble(displaySeat, emoji, -localEmojiSeqRef.current);
+                  showEmojiBubble(
+                    displaySeat,
+                    emoji,
+                    -localEmojiSeqRef.current,
+                    mySeatIndex,
+                    emojiDialogMode.kind === 'target'
+                      ? emojiDialogMode.recipientSeatIndex
+                      : null,
+                  );
                   if (emojiDialogMode.kind === 'target') {
                     onSendEmoji?.(
                       'broadcast',

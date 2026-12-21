@@ -2440,11 +2440,11 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
     }
   });
 
-  it('displays emoji directly above the recipient seat (e.g. Player C) for ALL viewers with no private label and clears after 2s + 0.3s fade', () => {
+  it('displays emoji for 4s on recipient seat, plays 1.5s directional trail animation, and shows both to all players', () => {
     vi.useFakeTimers();
     try {
       const baseSeats = [
-        { seatIndex: 0, team: 0 as const, kind: 'human' as const, status: 'joined' as const, name: 'You', connected: true, isHost: true, cardCount: 9 },
+        { seatIndex: 0, team: 0 as const, kind: 'human' as const, status: 'joined' as const, name: 'Alice', connected: true, isHost: true, cardCount: 9 },
         { seatIndex: 1, team: 1 as const, kind: 'human' as const, status: 'joined' as const, name: 'Player C', connected: true, isHost: false, cardCount: 9 },
         { seatIndex: 2, team: 0 as const, kind: 'human' as const, status: 'joined' as const, name: 'Player A', connected: true, isHost: false, cardCount: 9 },
         { seatIndex: 3, team: 1 as const, kind: 'bot' as const, status: 'bot' as const, name: 'Bot 4', connected: true, isHost: false, cardCount: 9 },
@@ -2461,7 +2461,7 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
         sentAtMs: 2000,
       };
 
-      // Third-party viewer Player A (seat 2) ALSO sees 😂 floating on Player C's seat (seat-emoji-2)
+      // Third-party viewer Player A (seat 2) ALSO sees the 1.5s directional animation (Alice -> Player C 😂) AND 😂 on Player C
       const { unmount } = render(
         <TableScreen
           room={makeBaseRoom({ mode: 6, phase: 'playing', roundNumber: 1, mySeatIndex: 2, seats: baseSeats })}
@@ -2475,12 +2475,14 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
           onLeaveRoom={vi.fn()}
         />,
       );
+      expect(screen.getByTestId('emoji-flight-layer')).toBeInTheDocument();
+      expect(screen.getByTestId('emoji-flight-label')).toHaveTextContent('Alice → Player C 😂');
       expect(screen.getByTestId('seat-emoji-2')).toHaveTextContent('😂');
       expect(screen.queryByTestId('seat-emoji-1')).toBeNull();
       expect(screen.queryByTestId('seat-emoji-private-2')).toBeNull();
       unmount();
 
-      // Sender (seat 0) sees 😂 floating on Player C's seat, not overlapping name, and fades out after 2s + 0.3s
+      // Sender (seat 0) sees "You → Player C 😂" flight for 1.5s while 😂 stays on Player C for 4s + 0.3s fade
       render(
         <TableScreen
           room={makeBaseRoom({ mode: 6, phase: 'playing', roundNumber: 1, mySeatIndex: 0, seats: baseSeats })}
@@ -2497,17 +2499,27 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
 
       const emojiBubble = screen.getByTestId('seat-emoji-2');
       expect(emojiBubble).toHaveTextContent('😂');
-      expect(screen.queryByTestId('seat-emoji-1')).toBeNull();
-      expect(screen.queryByTestId('seat-emoji-private-2')).toBeNull();
+      expect(screen.getByTestId('emoji-flight-layer')).toBeInTheDocument();
+      expect(screen.getByTestId('emoji-flight-label')).toHaveTextContent('You → Player C 😂');
       const targetSeatNode = screen.getByTestId('table-seat-2');
       const nameLabel = targetSeatNode.querySelector('.table-seat-name')!;
       expect(nameLabel).not.toContainElement(emojiBubble);
 
+      // After 1.5s: flight trail animation finishes & disappears, while 😂 still stays on Player C
       act(() => {
-        vi.advanceTimersByTime(2000);
+        vi.advanceTimersByTime(1500);
+      });
+      expect(screen.queryByTestId('emoji-flight-layer')).toBeNull();
+      expect(screen.getByTestId('seat-emoji-2')).toHaveTextContent('😂');
+      expect(screen.getByTestId('seat-emoji-2')).not.toHaveClass('is-fading');
+
+      // At 4.0s total (1500 + 2500): emoji begins fading on Player C
+      act(() => {
+        vi.advanceTimersByTime(2500);
       });
       expect(screen.getByTestId('seat-emoji-2')).toHaveClass('is-fading');
 
+      // After 0.3s fade (4.3s total): emoji clears cleanly
       act(() => {
         vi.advanceTimersByTime(300);
       });
