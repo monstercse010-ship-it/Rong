@@ -1379,6 +1379,92 @@ describe('Looping Background Music & Sound Bar Controls', () => {
     expect(mockEl.play).toHaveBeenCalledTimes(2);
     unlockBgMusic(50, false);
   });
+
+  it('keeps Joker card sound effects audible when Music is turned Off, and mutes Joker SFX only via the Sound button', () => {
+    resetBgMusicForTests();
+    resetJokerAudioForTests();
+
+    const mockBgmEl = {
+      loop: false,
+      preload: 'none',
+      muted: false,
+      volume: 1,
+      paused: true,
+      load: vi.fn(),
+      play: vi.fn().mockImplementation(function (this: { paused: boolean }) {
+        this.paused = false;
+        return Promise.resolve();
+      }),
+      pause: vi.fn().mockImplementation(function (this: { paused: boolean }) {
+        this.paused = true;
+      }),
+    };
+    const mockJokerEl = {
+      preload: 'none',
+      volume: 1,
+      currentTime: 0,
+      load: vi.fn(),
+      play: vi.fn().mockResolvedValue(undefined),
+      pause: vi.fn(),
+    };
+
+    window.Audio = vi.fn().mockImplementation((url: string) => {
+      return (url === BGM_URL ? mockBgmEl : mockJokerEl) as unknown as HTMLAudioElement;
+    }) as unknown as typeof Audio;
+
+    const { rerender } = render(
+      <TableScreen
+        room={makeBaseRoom({ phase: 'playing', roundNumber: 1, lastJokerEventId: 0 })}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    fireEvent.pointerDown(window);
+    expect(mockBgmEl.play).toHaveBeenCalledTimes(1);
+
+    // Turn Music OFF via SoundBar -> music stops, Sound button remains unmuted
+    fireEvent.click(screen.getByTestId('music-off-btn'));
+    expect(mockBgmEl.muted).toBe(true);
+    expect(mockBgmEl.pause).toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Mute sound' })).toBeInTheDocument();
+
+    // Joker play happens while Music is OFF -> Joker sound STILL plays!
+    rerender(
+      <TableScreen
+        room={makeBaseRoom({ phase: 'playing', roundNumber: 1, lastJokerEventId: 1 })}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(mockJokerEl.play).toHaveBeenCalledTimes(1);
+
+    // Now mute game Sound button -> stops Joker SFX without unmuting Music
+    fireEvent.click(screen.getByRole('button', { name: 'Mute sound' }));
+    expect(mockJokerEl.pause).toHaveBeenCalled();
+    expect(mockBgmEl.muted).toBe(true);
+
+    rerender(
+      <TableScreen
+        room={makeBaseRoom({ phase: 'playing', roundNumber: 1, lastJokerEventId: 2 })}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(mockJokerEl.play).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('Player Avatar Picker (14 Presets + Gallery Photo Upload)', () => {

@@ -449,8 +449,10 @@ interface TableScreenProps {
   dealConfig?: Partial<DealAnimationConfig>;
   lastEmojiReaction?: EmojiReactionEvent | null;
   musicVolume?: number;
+  musicMuted?: boolean;
   soundMuted?: boolean;
   onMusicVolumeChange?: (volume: number) => void;
+  onToggleMusicMute?: () => void;
   onToggleSoundMute?: () => void;
   onSetSeatAvatar?: (avatar: string, seatIndex?: number) => void;
   onSendEmoji?: (kind: EmojiKind, emoji: string, recipientSeatIndex?: number) => void;
@@ -469,8 +471,10 @@ export function TableScreen({
   dealConfig,
   lastEmojiReaction,
   musicVolume,
+  musicMuted: musicMutedProp,
   soundMuted: soundMutedProp,
   onMusicVolumeChange,
+  onToggleMusicMute,
   onToggleSoundMute,
   onSetSeatAvatar,
   onSendEmoji,
@@ -716,42 +720,57 @@ export function TableScreen({
   const [avatarSeatToEdit, setAvatarSeatToEdit] = useState<number | null>(null);
   const [localSeatAvatars, setLocalSeatAvatars] = useState<Record<number, string>>({});
   const [internalVolume, setInternalVolume] = useState(DEFAULT_MUSIC_VOLUME);
-  const [internalMuted, setInternalMuted] = useState(false);
+  const [internalMusicMuted, setInternalMusicMuted] = useState(false);
+  const [internalSoundMuted, setInternalSoundMuted] = useState(false);
   const effectiveVolume = musicVolume ?? internalVolume;
-  const soundMuted = soundMutedProp ?? internalMuted;
+  const musicMuted = musicMutedProp ?? internalMusicMuted;
+  const soundMuted = soundMutedProp ?? internalSoundMuted;
+  const musicMutedRef = useRef(musicMuted);
+  musicMutedRef.current = musicMuted;
   const soundMutedRef = useRef(soundMuted);
   soundMutedRef.current = soundMuted;
 
   const handleVolumeChange = (nextRaw: number) => {
-    unlockJokerAudio();
     const nextVol = clampVolume(nextRaw);
-    const nextMuted = nextVol <= 0;
+    const nextMusicMuted = nextVol <= 0;
     if (onMusicVolumeChange) {
       onMusicVolumeChange(nextVol);
     } else {
       setInternalVolume(nextVol === 0 ? internalVolume || DEFAULT_MUSIC_VOLUME : nextVol);
-      setInternalMuted(nextMuted);
-      syncBgMusic(nextVol, nextMuted, true);
+      setInternalMusicMuted(nextMusicMuted);
+      syncBgMusic(nextVol, nextMusicMuted, true);
     }
   };
 
-  const handleToggleMute = () => {
+  const handleToggleMusicMute = () => {
+    if (onToggleMusicMute) {
+      onToggleMusicMute();
+      return;
+    }
+    setInternalMusicMuted((prev) => {
+      const nextMusicMuted = !prev;
+      const nextVol =
+        !nextMusicMuted && internalVolume <= 0 ? DEFAULT_MUSIC_VOLUME : internalVolume;
+      if (!nextMusicMuted) {
+        setInternalVolume(nextVol);
+      }
+      syncBgMusic(nextVol, nextMusicMuted, true);
+      return nextMusicMuted;
+    });
+  };
+
+  const handleToggleSoundMute = () => {
     unlockJokerAudio();
     if (onToggleSoundMute) {
       onToggleSoundMute();
       return;
     }
-    setInternalMuted((prev) => {
-      const nextMuted = !prev;
-      const nextVol =
-        !nextMuted && internalVolume <= 0 ? DEFAULT_MUSIC_VOLUME : internalVolume;
-      if (nextMuted) {
+    setInternalSoundMuted((prev) => {
+      const nextSoundMuted = !prev;
+      if (nextSoundMuted) {
         stopJokerSound();
-      } else {
-        setInternalVolume(nextVol);
       }
-      syncBgMusic(nextVol, nextMuted, true);
-      return nextMuted;
+      return nextSoundMuted;
     });
   };
 
@@ -945,7 +964,7 @@ export function TableScreen({
     if (typeof window === 'undefined') return;
     const handleFirstGesture = () => {
       unlockJokerAudio();
-      unlockBgMusic(effectiveVolume, soundMutedRef.current);
+      unlockBgMusic(effectiveVolume, musicMutedRef.current);
       window.removeEventListener('pointerdown', handleFirstGesture);
       window.removeEventListener('touchstart', handleFirstGesture);
       window.removeEventListener('keydown', handleFirstGesture);
@@ -1182,10 +1201,15 @@ export function TableScreen({
         <button
           type="button"
           className="icon-round-btn"
+          data-testid="sound-mute-btn"
           aria-label={soundMuted ? 'Unmute sound' : 'Mute sound'}
           aria-pressed={soundMuted}
-          title={soundMuted ? 'Unmute sound' : 'Mute sound'}
-          onClick={handleToggleMute}
+          title={
+            soundMuted
+              ? 'Unmute game sound effects (Joker sound)'
+              : 'Mute game sound effects (Joker sound)'
+          }
+          onClick={handleToggleSoundMute}
         >
           {soundMuted ? (
             <svg
@@ -1226,9 +1250,9 @@ export function TableScreen({
       <div className="table-soundbar-row">
         <SoundBar
           volume={effectiveVolume}
-          muted={soundMuted}
+          muted={musicMuted}
           onVolumeChange={handleVolumeChange}
-          onToggleMute={handleToggleMute}
+          onToggleMute={handleToggleMusicMute}
         />
       </div>
 

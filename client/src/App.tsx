@@ -55,25 +55,35 @@ export function App() {
     return '';
   });
   const [localSeatAvatars, setLocalSeatAvatars] = useState<Record<number, string>>({});
-  const [audioPrefs, setAudioPrefs] = useState<{ volume: number; muted: boolean }>(() => {
+  const [audioPrefs, setAudioPrefs] = useState<{
+    volume: number;
+    musicMuted: boolean;
+    soundMuted: boolean;
+  }>(() => {
     if (typeof window !== 'undefined') {
       try {
         const raw = window.localStorage.getItem('rong_audio_v1');
         if (raw) {
-          const parsed = JSON.parse(raw) as { volume?: unknown; muted?: unknown };
+          const parsed = JSON.parse(raw) as {
+            volume?: unknown;
+            muted?: unknown;
+            musicMuted?: unknown;
+            soundMuted?: unknown;
+          };
           return {
             volume:
               typeof parsed.volume === 'number'
                 ? clampVolume(parsed.volume)
                 : DEFAULT_MUSIC_VOLUME,
-            muted: Boolean(parsed.muted),
+            musicMuted: Boolean(parsed.musicMuted ?? parsed.muted),
+            soundMuted: Boolean(parsed.soundMuted),
           };
         }
       } catch {
         // Ignore storage read errors.
       }
     }
-    return { volume: DEFAULT_MUSIC_VOLUME, muted: false };
+    return { volume: DEFAULT_MUSIC_VOLUME, musicMuted: false, soundMuted: false };
   });
 
   const audioPrefsRef = useRef(audioPrefs);
@@ -87,7 +97,7 @@ export function App() {
         // Ignore storage write errors.
       }
     }
-    syncBgMusic(audioPrefs.volume, audioPrefs.muted);
+    syncBgMusic(audioPrefs.volume, audioPrefs.musicMuted);
   }, [audioPrefs]);
 
   // Unlock & start looping BGM + pre-decode /audio/joker.mp4 on the user's very first tap anywhere.
@@ -95,7 +105,10 @@ export function App() {
     if (typeof window === 'undefined') return;
     const handleUnlock = () => {
       unlockJokerAudio();
-      unlockBgMusic(audioPrefsRef.current.volume, audioPrefsRef.current.muted);
+      unlockBgMusic(
+        audioPrefsRef.current.volume,
+        audioPrefsRef.current.musicMuted,
+      );
       window.removeEventListener('pointerdown', handleUnlock);
       window.removeEventListener('touchstart', handleUnlock);
       window.removeEventListener('keydown', handleUnlock);
@@ -112,24 +125,32 @@ export function App() {
 
   const handleVolumeChange = (nextRaw: number) => {
     const nextVol = clampVolume(nextRaw);
-    const nextMuted = nextVol <= 0;
-    setAudioPrefs({
-      volume: nextVol === 0 ? audioPrefs.volume || DEFAULT_MUSIC_VOLUME : nextVol,
-      muted: nextMuted,
-    });
-    syncBgMusic(nextVol, nextMuted, true);
+    const nextMusicMuted = nextVol <= 0;
+    setAudioPrefs((prev) => ({
+      ...prev,
+      volume: nextVol === 0 ? prev.volume || DEFAULT_MUSIC_VOLUME : nextVol,
+      musicMuted: nextMusicMuted,
+    }));
+    syncBgMusic(nextVol, nextMusicMuted, true);
   };
 
-  const handleToggleMute = () => {
+  const handleToggleMusicMute = () => {
     setAudioPrefs((prev) => {
-      const nextMuted = !prev.muted;
+      const nextMusicMuted = !prev.musicMuted;
       const nextVol =
-        !nextMuted && prev.volume <= 0 ? DEFAULT_MUSIC_VOLUME : prev.volume;
-      if (nextMuted) {
+        !nextMusicMuted && prev.volume <= 0 ? DEFAULT_MUSIC_VOLUME : prev.volume;
+      syncBgMusic(nextVol, nextMusicMuted, true);
+      return { ...prev, volume: nextVol, musicMuted: nextMusicMuted };
+    });
+  };
+
+  const handleToggleSoundMute = () => {
+    setAudioPrefs((prev) => {
+      const nextSoundMuted = !prev.soundMuted;
+      if (nextSoundMuted) {
         stopJokerSound();
       }
-      syncBgMusic(nextVol, nextMuted, true);
-      return { volume: nextVol, muted: nextMuted };
+      return { ...prev, soundMuted: nextSoundMuted };
     });
   };
 
@@ -203,9 +224,9 @@ export function App() {
           <div className="lobby-sound-bar-wrap">
             <SoundBar
               volume={audioPrefs.volume}
-              muted={audioPrefs.muted}
+              muted={audioPrefs.musicMuted}
               onVolumeChange={handleVolumeChange}
-              onToggleMute={handleToggleMute}
+              onToggleMute={handleToggleMusicMute}
             />
           </div>
           <LobbyScreen
@@ -237,9 +258,11 @@ export function App() {
           onSendEmoji={sendEmoji}
           onSetSeatAvatar={handleSetSeatAvatar}
           musicVolume={audioPrefs.volume}
-          soundMuted={audioPrefs.muted}
+          musicMuted={audioPrefs.musicMuted}
+          soundMuted={audioPrefs.soundMuted}
           onMusicVolumeChange={handleVolumeChange}
-          onToggleSoundMute={handleToggleMute}
+          onToggleMusicMute={handleToggleMusicMute}
+          onToggleSoundMute={handleToggleSoundMute}
           onPlaceBid={placeBid}
           onSelectTrump={selectTrump}
           onPlayCard={playCard}
