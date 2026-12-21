@@ -981,15 +981,15 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(players[0].ws, {
       type: 'send_emoji',
       kind: 'broadcast',
-      emoji: '🖕',
+      emoji: '💀',
     });
     expect(players[0].errors().at(-1)).toMatch(/invalid emoji/i);
 
-    // Broadcast emoji is delivered to all 6 seats
+    // Broadcast emoji is delivered to all 6 seats (including newly added emojis like 🖕)
     mgr.handleMessage(players[0].ws, {
       type: 'send_emoji',
       kind: 'broadcast',
-      emoji: '👏',
+      emoji: '🖕',
     });
     for (let i = 0; i < 6; i += 1) {
       expect(countEmojiMsgs(i)).toHaveLength(1);

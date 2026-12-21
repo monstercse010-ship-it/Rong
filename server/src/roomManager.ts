@@ -113,6 +113,9 @@ const ALLOWED_EMOJI = new Set<string>([
   '😢',
   '🎉',
   '👌',
+  '🖕',
+  '🍌',
+  '🫦',
 ]);
 export const BOT_BID_DELAY_MS = parseDelayEnv(process.env.BOT_BID_DELAY_MS, 1500);
 export const BOT_BID_FIRST_DELAY_MS = parseDelayEnv(

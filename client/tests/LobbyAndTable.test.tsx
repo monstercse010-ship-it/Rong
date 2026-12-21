@@ -2372,12 +2372,12 @@ describe('Joker lead dimming and deadlock notice UI', () => {
 });
 
 describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
-  it('defines exactly 8 clean emoji matching the fixed list', () => {
-    expect(FIXED_EMOJI_LIST).toHaveLength(8);
-    expect(FIXED_EMOJI_LIST).toEqual(['👍', '😂', '😡', '👏', '🔥', '😢', '🎉', '👌']);
+  it('defines the 11 emojis including 🖕, 🍌, 🫦', () => {
+    expect(FIXED_EMOJI_LIST).toHaveLength(11);
+    expect(FIXED_EMOJI_LIST).toEqual(['👍', '😂', '😡', '👏', '🔥', '😢', '🎉', '👌', '🖕', '🍌', '🫦']);
   });
 
-  it('broadcast button opens 8-emoji dialog, sends broadcast, and tapping another player avatar opens Send to <name> dialog (publicly visible)', () => {
+  it('broadcast button opens emoji dialog, sends broadcast, and tapping another player avatar opens Send to <name> dialog (publicly visible)', () => {
     const onSendEmoji = vi.fn();
     const room = makeBaseRoom({
       mode: 6,
@@ -2408,11 +2408,11 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
       />,
     );
 
-    // 1. Broadcast button opens 8-emoji dialog
+    // 1. Broadcast button opens 11-emoji dialog
     fireEvent.click(screen.getByTestId('emoji-trigger-btn'));
     const broadcastDlg = screen.getByTestId('emoji-broadcast-dialog') as HTMLDialogElement;
     expect(broadcastDlg).toHaveAttribute('open');
-    expect(within(screen.getByTestId('emoji-grid')).getAllByRole('button')).toHaveLength(8);
+    expect(within(screen.getByTestId('emoji-grid')).getAllByRole('button')).toHaveLength(11);
     fireEvent.click(within(broadcastDlg).getByRole('button', { name: 'Send 👏' }));
     expect(onSendEmoji).toHaveBeenCalledWith('broadcast', '👏');
     expect(broadcastDlg).not.toHaveAttribute('open');
@@ -2429,7 +2429,7 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
       const targetDlg = screen.getByTestId('emoji-target-dialog') as HTMLDialogElement;
       expect(targetDlg).toHaveAttribute('open');
       expect(targetDlg).toHaveTextContent('Send to Bob');
-      expect(within(screen.getByTestId('emoji-grid')).getAllByRole('button')).toHaveLength(8);
+      expect(within(screen.getByTestId('emoji-grid')).getAllByRole('button')).toHaveLength(11);
       fireEvent.click(within(targetDlg).getByRole('button', { name: 'Send 😂' }));
       expect(onSendEmoji).toHaveBeenCalledWith('broadcast', '😂', 1);
       expect(targetDlg).not.toHaveAttribute('open');
