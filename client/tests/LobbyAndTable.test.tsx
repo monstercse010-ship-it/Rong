@@ -2583,9 +2583,9 @@ describe('Joker lead dimming and deadlock notice UI', () => {
 });
 
 describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
-  it('defines the 11 emojis including 🖕, 🍌, 🫦', () => {
+  it('defines the exact 11 emojis: 🌹, 🎖, 🏳️, 🫱🏼‍🫲🏻, 🫡, 🍸, 🦴, 🍌, 👏, 🖕, 🫦', () => {
     expect(FIXED_EMOJI_LIST).toHaveLength(11);
-    expect(FIXED_EMOJI_LIST).toEqual(['👍', '😂', '😡', '👏', '🔥', '😢', '🎉', '👌', '🖕', '🍌', '🫦']);
+    expect(FIXED_EMOJI_LIST).toEqual(['🌹', '🎖', '🏳️', '🫱🏼‍🫲🏻', '🫡', '🍸', '🦴', '🍌', '👏', '🖕', '🫦']);
   });
 
   it('broadcast button opens emoji dialog, sends broadcast, and tapping another player avatar opens Send to <name> dialog (publicly visible)', () => {
@@ -2641,11 +2641,11 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
       expect(targetDlg).toHaveAttribute('open');
       expect(targetDlg).toHaveTextContent('Send to Bob');
       expect(within(screen.getByTestId('emoji-grid')).getAllByRole('button')).toHaveLength(11);
-      fireEvent.click(within(targetDlg).getByRole('button', { name: 'Send 😂' }));
-      expect(onSendEmoji).toHaveBeenCalledWith('broadcast', '😂', 1);
+      fireEvent.click(within(targetDlg).getByRole('button', { name: 'Send 🌹' }));
+      expect(onSendEmoji).toHaveBeenCalledWith('broadcast', '🌹', 1);
       expect(targetDlg).not.toHaveAttribute('open');
       // Immediately visible above Bob's seat (optimistic display before server echo)
-      expect(screen.getByTestId('seat-emoji-2')).toHaveTextContent('😂');
+      expect(screen.getByTestId('seat-emoji-2')).toHaveTextContent('🌹');
     } finally {
       vi.useRealTimers();
     }
@@ -2666,13 +2666,13 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
       const targetedReaction = {
         kind: 'broadcast' as const,
         senderSeatIndex: 0,
-        recipientSeatIndex: 1, // Giving 😂 to Player C (seatIndex 1)
-        emoji: '😂',
+        recipientSeatIndex: 1, // Giving 🌹 to Player C (seatIndex 1)
+        emoji: '🌹',
         eventId: 2,
         sentAtMs: 2000,
       };
 
-      // Third-party viewer Player A (seat 2) ALSO sees the 1.5s directional animation (Alice -> Player C 😂) AND 😂 on Player C
+      // Third-party viewer Player A (seat 2) ALSO sees the 1.5s directional animation (Alice -> Player C 🌹) AND 🌹 on Player C
       const { unmount } = render(
         <TableScreen
           room={makeBaseRoom({ mode: 6, phase: 'playing', roundNumber: 1, mySeatIndex: 2, seats: baseSeats })}
@@ -2687,13 +2687,13 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
         />,
       );
       expect(screen.getByTestId('emoji-flight-layer')).toBeInTheDocument();
-      expect(screen.getByTestId('emoji-flight-label')).toHaveTextContent('Alice → Player C 😂');
-      expect(screen.getByTestId('seat-emoji-2')).toHaveTextContent('😂');
+      expect(screen.getByTestId('emoji-flight-label')).toHaveTextContent('Alice → Player C 🌹');
+      expect(screen.getByTestId('seat-emoji-2')).toHaveTextContent('🌹');
       expect(screen.queryByTestId('seat-emoji-1')).toBeNull();
       expect(screen.queryByTestId('seat-emoji-private-2')).toBeNull();
       unmount();
 
-      // Sender (seat 0) sees "You → Player C 😂" flight for 1.5s while 😂 stays on Player C for 4s + 0.3s fade
+      // Sender (seat 0) sees "You → Player C 🌹" flight for 1.5s while 🌹 stays on Player C for 4s + 0.3s fade
       render(
         <TableScreen
           room={makeBaseRoom({ mode: 6, phase: 'playing', roundNumber: 1, mySeatIndex: 0, seats: baseSeats })}
@@ -2709,19 +2709,19 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
       );
 
       const emojiBubble = screen.getByTestId('seat-emoji-2');
-      expect(emojiBubble).toHaveTextContent('😂');
+      expect(emojiBubble).toHaveTextContent('🌹');
       expect(screen.getByTestId('emoji-flight-layer')).toBeInTheDocument();
-      expect(screen.getByTestId('emoji-flight-label')).toHaveTextContent('You → Player C 😂');
+      expect(screen.getByTestId('emoji-flight-label')).toHaveTextContent('You → Player C 🌹');
       const targetSeatNode = screen.getByTestId('table-seat-2');
       const nameLabel = targetSeatNode.querySelector('.table-seat-name')!;
       expect(nameLabel).not.toContainElement(emojiBubble);
 
-      // After 1.5s: flight trail animation finishes & disappears, while 😂 still stays on Player C
+      // After 1.5s: flight trail animation finishes & disappears, while 🌹 still stays on Player C
       act(() => {
         vi.advanceTimersByTime(1500);
       });
       expect(screen.queryByTestId('emoji-flight-layer')).toBeNull();
-      expect(screen.getByTestId('seat-emoji-2')).toHaveTextContent('😂');
+      expect(screen.getByTestId('seat-emoji-2')).toHaveTextContent('🌹');
       expect(screen.getByTestId('seat-emoji-2')).not.toHaveClass('is-fading');
 
       // At 4.0s total (1500 + 2500): emoji begins fading on Player C
@@ -2795,6 +2795,7 @@ describe('Team Surrender UI (Dialog, Paused Vote Panel, and Disabled Controls)',
     const surrenderBtn = screen.getByTestId('surrender-btn');
     expect(surrenderBtn).toBeVisible();
     expect(surrenderBtn).toBeEnabled();
+    expect(surrenderBtn).toHaveTextContent('Sur');
 
     fireEvent.click(surrenderBtn);
     const dlg = screen.getByTestId('surrender-confirm-dialog');

@@ -1934,6 +1934,7 @@ export function TableScreen({
                 type="button"
                 className="table-surrender-btn"
                 data-testid="surrender-btn"
+                aria-label="Surrender"
                 disabled={isDealing || isPaused}
                 title={
                   isPaused
@@ -1945,7 +1946,7 @@ export function TableScreen({
                   setSurrenderDialogOpen(true);
                 }}
               >
-                Surrender
+                Sur
               </button>
             </div>
           )}
@@ -1982,7 +1983,7 @@ export function TableScreen({
               setEmojiDialogMode({ kind: 'broadcast' });
             }}
           >
-            😊
+            🫡
           </button>
         </div>
       </main>

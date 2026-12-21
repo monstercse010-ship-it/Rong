@@ -304,7 +304,7 @@ describe('WebSocket end-to-end integration tests', () => {
     you.send({
       type: 'send_emoji',
       kind: 'broadcast',
-      emoji: '😂',
+      emoji: '🌹',
       recipientSeatIndex: 1,
     });
 
@@ -318,7 +318,7 @@ describe('WebSocket end-to-end integration tests', () => {
       expect(m.kind).toBe('broadcast');
       expect(m.senderSeatIndex).toBe(0);
       expect(m.recipientSeatIndex).toBe(1);
-      expect(m.emoji).toBe('😂');
+      expect(m.emoji).toBe('🌹');
     }
 
     you.ws.close();

@@ -959,7 +959,7 @@ describe('Server RoomManager unit tests', () => {
       type: 'send_emoji',
       kind: 'broadcast',
       recipientSeatIndex: 5,
-      emoji: '👍',
+      emoji: '🌹',
     });
     expect(players[0].errors().at(-1)).toMatch(/empty seat/i);
 
@@ -975,19 +975,19 @@ describe('Server RoomManager unit tests', () => {
       type: 'send_emoji',
       kind: 'broadcast',
       recipientSeatIndex: 0,
-      emoji: '👍',
+      emoji: '🌹',
     });
     expect(players[0].errors().at(-1)).toMatch(/yourself/i);
 
-    // Emoji not in list is rejected
+    // Old / removed emoji not in the updated 11-emoji list is rejected
     mgr.handleMessage(players[0].ws, {
       type: 'send_emoji',
       kind: 'broadcast',
-      emoji: '💀',
+      emoji: '😂',
     });
     expect(players[0].errors().at(-1)).toMatch(/invalid emoji/i);
 
-    // Broadcast emoji is delivered to all 6 seats (including newly added emojis like 🖕)
+    // Broadcast emoji is delivered to all 6 seats (including 🖕, 🌹, etc.)
     mgr.handleMessage(players[0].ws, {
       type: 'send_emoji',
       kind: 'broadcast',
@@ -1003,7 +1003,7 @@ describe('Server RoomManager unit tests', () => {
       type: 'send_emoji',
       kind: 'broadcast',
       recipientSeatIndex: 2,
-      emoji: '😂',
+      emoji: '🫡',
     });
     expect(players[0].errors().at(-1)).toMatch(/wait a moment/i);
 
@@ -1013,7 +1013,7 @@ describe('Server RoomManager unit tests', () => {
       type: 'send_emoji',
       kind: 'broadcast',
       recipientSeatIndex: 2,
-      emoji: '😂',
+      emoji: '🌹',
     });
     for (let i = 0; i < 6; i += 1) {
       expect(countEmojiMsgs(i)).toHaveLength(2);
@@ -1021,7 +1021,7 @@ describe('Server RoomManager unit tests', () => {
       if (last.type === 'emoji_reaction') {
         expect(last.senderSeatIndex).toBe(0);
         expect(last.recipientSeatIndex).toBe(2);
-        expect(last.emoji).toBe('😂');
+        expect(last.emoji).toBe('🌹');
       }
     }
 
@@ -1030,7 +1030,7 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(players[0].ws, {
       type: 'send_emoji',
       kind: 'broadcast',
-      emoji: '🎉',
+      emoji: '🍸',
     });
     expect(players[0].errors().at(-1)).toMatch(/wait a moment/i);
   });
@@ -1216,7 +1216,7 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(players[0].ws, {
       type: 'send_emoji',
       kind: 'broadcast',
-      emoji: '👍',
+      emoji: '🌹',
     });
     expect(players[0].errors().at(-1)).toBe('Surrender vote in progress');
 

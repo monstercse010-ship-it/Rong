@@ -136,16 +136,16 @@ function parseDelayEnv(raw: string | undefined, fallback: number): number {
 export const BOT_MOVE_DELAY_MS = parseDelayEnv(process.env.BOT_MOVE_DELAY_MS, 2500);
 export const EMOJI_COOLDOWN_MS = 3000;
 const ALLOWED_EMOJI = new Set<string>([
-  '👍',
-  '😂',
-  '😡',
-  '👏',
-  '🔥',
-  '😢',
-  '🎉',
-  '👌',
-  '🖕',
+  '🌹',
+  '🎖',
+  '🏳️',
+  '🫱🏼‍🫲🏻',
+  '🫡',
+  '🍸',
+  '🦴',
   '🍌',
+  '👏',
+  '🖕',
   '🫦',
 ]);
 export const BOT_BID_DELAY_MS = parseDelayEnv(process.env.BOT_BID_DELAY_MS, 1500);
