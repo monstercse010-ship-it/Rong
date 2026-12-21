@@ -154,27 +154,55 @@ export function RoundResultDialog({
         <p>Void (number-only hand, dismissed). Cards were redealt.</p>
       ) : (
         <>
-          <p>
-            <strong>{bidderName}</strong> (
-            <strong style={{ color: getTeamColor(summary.biddingTeam ?? 0) }}>
-              {getTeamName(summary.biddingTeam ?? 0)}
-            </strong>
-            ) bid{' '}
-            <strong>{summary.bidAmount}</strong> with{' '}
-            <strong>
-              {summary.trumpSuit
-                ? `${SUIT_META[summary.trumpSuit].symbol} ${SUIT_META[summary.trumpSuit].label}`
-                : '—'}
-            </strong>{' '}
-            as trump —{' '}
-            <strong
-              style={{
-                color: summary.bidMet ? 'var(--accent-emerald)' : 'var(--danger)',
-              }}
-            >
-              {summary.bidMet ? 'Bid Met (+Bid)' : 'Bid Missed (-Bid)'}
-            </strong>
-          </p>
+          {summary.surrenderLabel ? (
+            <>
+              <p
+                data-testid="round-surrender-reason"
+                style={{ color: 'var(--accent-gold)', fontWeight: 700, fontSize: '0.98rem' }}
+              >
+                {summary.surrenderLabel}
+              </p>
+              <p>
+                <strong>{bidderName}</strong> (
+                <strong style={{ color: getTeamColor(summary.biddingTeam ?? 0) }}>
+                  {getTeamName(summary.biddingTeam ?? 0)}
+                </strong>
+                ) bid <strong>{summary.bidAmount}</strong>
+                {summary.trumpSuit ? (
+                  <>
+                    {' '}with{' '}
+                    <strong>
+                      {`${SUIT_META[summary.trumpSuit].symbol} ${SUIT_META[summary.trumpSuit].label}`}
+                    </strong>{' '}
+                    as trump
+                  </>
+                ) : null}
+                .
+              </p>
+            </>
+          ) : (
+            <p>
+              <strong>{bidderName}</strong> (
+              <strong style={{ color: getTeamColor(summary.biddingTeam ?? 0) }}>
+                {getTeamName(summary.biddingTeam ?? 0)}
+              </strong>
+              ) bid{' '}
+              <strong>{summary.bidAmount}</strong> with{' '}
+              <strong>
+                {summary.trumpSuit
+                  ? `${SUIT_META[summary.trumpSuit].symbol} ${SUIT_META[summary.trumpSuit].label}`
+                  : '—'}
+              </strong>{' '}
+              as trump —{' '}
+              <strong
+                style={{
+                  color: summary.bidMet ? 'var(--accent-emerald)' : 'var(--danger)',
+                }}
+              >
+                {summary.bidMet ? 'Bid Met (+Bid)' : 'Bid Missed (-Bid)'}
+              </strong>
+            </p>
+          )}
 
           {summary.skipReason && (
             <p
@@ -824,6 +852,78 @@ export function NumberOnlyDecisionDialog({
           onClick={onDismiss}
         >
           Dismiss and deal again
+        </button>
+      </div>
+    </dialog>
+  );
+}
+
+interface SurrenderConfirmDialogProps {
+  open: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}
+
+export function SurrenderConfirmDialog({
+  open,
+  onConfirm,
+  onClose,
+}: SurrenderConfirmDialogProps) {
+  const ref = useRef<HTMLDialogElement>(null);
+
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) {
+      dialog.showModal();
+    } else if (!open && dialog.open) {
+      dialog.close();
+    }
+  }, [open]);
+
+  return (
+    <dialog
+      ref={ref}
+      data-testid="surrender-confirm-dialog"
+      aria-labelledby="surrender-confirm-title"
+      {...({ closedby: 'any' } as Record<string, string>)}
+      onClose={onClose}
+    >
+      <div className="dialog-header">
+        <h1 id="surrender-confirm-title">Surrender this round?</h1>
+        <button
+          type="button"
+          className="btn btn-sm"
+          aria-label="Cancel surrender"
+          onClick={onClose}
+        >
+          Close
+        </button>
+      </div>
+      <p style={{ margin: '0 0 1rem', color: 'var(--text-muted)' }}>
+        All members of your team must vote Yes within 15 seconds to surrender this round.
+      </p>
+      <div
+        style={{
+          display: 'flex',
+          justifyContent: 'flex-end',
+          gap: '0.6rem',
+          marginBlockStart: '1rem',
+        }}
+      >
+        <button type="button" className="btn" onClick={onClose}>
+          No
+        </button>
+        <button
+          type="button"
+          className="btn btn-danger"
+          autoFocus
+          onClick={() => {
+            onConfirm();
+            onClose();
+          }}
+        >
+          Yes
         </button>
       </div>
     </dialog>

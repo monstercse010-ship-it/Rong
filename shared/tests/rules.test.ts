@@ -5,6 +5,7 @@ import {
   HOLD_MS,
   NUMBER_ONLY_DECISION_MS,
   NUMBER_ONLY_REDEAL_LIMIT,
+  SURRENDER_VOTE_MS,
   applyPureBid,
   applyPureBidTimeout,
   applyPureCardPlay,
@@ -13,8 +14,12 @@ import {
   applyPureNumberOnlyTimeout,
   applyPurePlayTimeout,
   applyPureSkipRound,
+  applyPureTrumpChoice,
   applyPureTrumpTimeout,
+  applySurrenderTimeout,
+  assertNotPaused,
   canAnyoneStillBid,
+  castSurrenderVote,
   chooseBotBid,
   chooseBotCard,
   chooseBotTrump,
@@ -34,6 +39,8 @@ import {
   resolveHighestBid,
   roundOutcomeDecided,
   startPureRound,
+  startSurrender,
+  surrenderScore,
   type Card,
   type PlayedCard,
   type PureMatchState,
@@ -1372,5 +1379,250 @@ describe('Single Joker per non-last trick rule', () => {
 
     const afterTimeout = applyPurePlayTimeout(state);
     expect(afterTimeout.currentTrick[2].card.id).toBe('heart-5');
+  });
+});
+
+describe('Team surrender vote & scoring rules', () => {
+  function make6SeatPlayingState(overrides: Partial<PureMatchState> = {}): PureMatchState {
+    const suits = ['spade', 'heart', 'diamond', 'club'] as const;
+    return {
+      mode: 6,
+      phase: 'playing',
+      roundNumber: 1,
+      dealerSeatIndex: 5,
+      hands: Array.from({ length: 6 }, (_, idx) =>
+        (['2', '3', '4', '5', '6', '7', '8', '9', 'A'] as const).map((rank, j) => ({
+          id: `${suits[(idx + j) % 4]}-${rank}-m${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank,
+        })),
+      ),
+      currentTurnSeatIndex: 0,
+      turnDeadlineMs: 11_000,
+      holdUntil: null,
+      biddingStartedAtMs: null,
+      bidPhaseDeadlineMs: null,
+      botSeats: [],
+      surrenderState: null,
+      paused: false,
+      pausedRemainingTimers: null,
+      highestBid: 5,
+      highestBidderSeatIndex: 0, // Seat 0 = Warbringers (Team 0)
+      bidHistory: [{ seatIndex: 0, bid: 5 }],
+      trumpSuit: 'spade',
+      trickNumber: 1,
+      currentTrick: [],
+      playedCards: [],
+      lastTrick: null,
+      lastTrickVoided: false,
+      teamTricks: [0, 0],
+      teamScores: [0, 0],
+      roundHistory: [],
+      matchWinnerTeam: null,
+      redealCount: 0,
+      ...overrides,
+    };
+  }
+
+  it('rejects startSurrender from the bidding team and rejects surrenderScore for bidding team', () => {
+    const base = make6SeatPlayingState({ highestBid: 5, highestBidderSeatIndex: 0 });
+    expect(() => startSurrender(base, 0, { nowMs: 1_000 })).toThrow(
+      'Your team made the bid and cannot surrender',
+    );
+    expect(() => startSurrender(base, 2, { nowMs: 1_000 })).toThrow(
+      'Your team made the bid and cannot surrender',
+    );
+    expect(() => surrenderScore(base, 0)).toThrow(
+      'Your team made the bid and cannot surrender',
+    );
+  });
+
+  it('6-player: Bid 5 by Warbringers, Howlers start surrender (starter is Yes) + two more Yes: Warbringers +5, Howlers 0', () => {
+    const base = make6SeatPlayingState({ highestBid: 5, highestBidderSeatIndex: 0 });
+    expect(surrenderScore(base, 1)).toEqual([5, 0]);
+
+    let s = startSurrender(base, 1, { nowMs: 1_000 });
+    expect(s.paused).toBe(true);
+    expect(s.surrenderState?.team).toBe(1);
+    expect(s.surrenderState?.votes).toEqual({
+      1: 'yes',
+      3: 'pending',
+      5: 'pending',
+    });
+
+    // Starter (already Yes) cannot vote again
+    expect(() => castSurrenderVote(s, 1, 'yes', { nowMs: 1_500 })).toThrow(
+      /pending human/i,
+    );
+
+    s = castSurrenderVote(s, 3, 'yes', { nowMs: 3_000 });
+    expect(s.paused).toBe(true);
+    s = castSurrenderVote(s, 5, 'yes', { nowMs: 4_000 });
+
+    expect(s.phase).toBe('round_result');
+    expect(s.paused).toBe(false);
+    expect(s.surrenderState).toBeNull();
+    expect(s.teamScores).toEqual([5, 0]);
+    expect(s.roundHistory[0].scoreDeltas).toEqual([5, 0]);
+    expect(s.roundHistory[0].surrenderLabel).toBe('Surrendered by Howlers');
+  });
+
+  it('4-player: Bid 5 by Warbringers, Howlers start surrender (starter is Yes) + one more Yes: Warbringers +5, Howlers 0', () => {
+    const base4 = make6SeatPlayingState({
+      mode: 4,
+      hands: make6SeatPlayingState().hands.slice(0, 4),
+      highestBid: 5,
+      highestBidderSeatIndex: 0, // Seat 0 = Warbringers
+    });
+
+    let s = startSurrender(base4, 1, { nowMs: 1_000 });
+    expect(s.paused).toBe(true);
+    expect(s.surrenderState?.votes).toEqual({
+      1: 'yes',
+      3: 'pending',
+    });
+
+    s = castSurrenderVote(s, 3, 'yes', { nowMs: 2_000 });
+    expect(s.phase).toBe('round_result');
+    expect(s.paused).toBe(false);
+    expect(s.teamScores).toEqual([5, 0]);
+    expect(s.roundHistory[0].surrenderLabel).toBe('Surrendered by Howlers');
+  });
+
+  it('Bid 6 by Howlers, Warbringers surrender: Howlers +6, Warbringers 0 (independent of tricks won)', () => {
+    const base = make6SeatPlayingState({
+      highestBid: 6,
+      highestBidderSeatIndex: 1, // Howlers bid 6
+      teamTricks: [6, 1], // Warbringers ahead in tricks
+    });
+    expect(surrenderScore(base, 0)).toEqual([0, 6]);
+
+    let s = startSurrender(base, 2, { nowMs: 1_000 });
+    expect(s.surrenderState?.votes).toEqual({
+      0: 'pending',
+      2: 'yes',
+      4: 'pending',
+    });
+    s = castSurrenderVote(s, 0, 'yes', { nowMs: 2_000 });
+    expect(s.paused).toBe(true);
+    s = castSurrenderVote(s, 4, 'yes', { nowMs: 4_000 });
+
+    expect(s.phase).toBe('round_result');
+    expect(s.teamScores).toEqual([0, 6]);
+    expect(s.roundHistory[0].surrenderLabel).toBe('Surrendered by Warbringers');
+  });
+
+  it('vote passes only when every member is Yes; any No cancels and resumes timers from where they stopped', () => {
+    const base = make6SeatPlayingState({
+      phase: 'bidding',
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      holdUntil: 15_000,
+      bidPhaseDeadlineMs: 25_000,
+      biddingStartedAtMs: 5_000,
+      turnDeadlineMs: 17_000,
+    });
+
+    // Open vote at t = 10_000 -> hold has 5_000ms left, cap has 15_000ms left, turn has 7_000ms left
+    let s = startSurrender(base, 1, { nowMs: 10_000 });
+    expect(s.surrenderState?.votes[1]).toBe('yes');
+    s = castSurrenderVote(s, 3, 'yes', { nowMs: 12_000 });
+    expect(s.paused).toBe(true);
+
+    // 3rd teammate votes No at t = 16_000 (paused for 6_000ms) -> cancelled, timers resume from remaining ms
+    s = castSurrenderVote(s, 5, 'no', { nowMs: 16_000 });
+    expect(s.paused).toBe(false);
+    expect(s.surrenderState).toBeNull();
+    expect(s.phase).toBe('bidding');
+    expect(s.holdUntil).toBe(21_000); // 16_000 + 5_000
+    expect(s.bidPhaseDeadlineMs).toBe(31_000); // 16_000 + 15_000
+    expect(s.turnDeadlineMs).toBe(23_000); // 16_000 + 7_000
+    expect(s.biddingStartedAtMs).toBe(11_000); // 5_000 + 6_000
+  });
+
+  it('15-second timeout with any member not Yes cancels surrender and resumes timers', () => {
+    expect(SURRENDER_VOTE_MS).toBe(15_000);
+    const base = make6SeatPlayingState({ turnDeadlineMs: 18_000 });
+    let s = startSurrender(base, 1, { nowMs: 10_000 });
+    expect(s.surrenderState?.deadlineAt).toBe(25_000);
+
+    s = castSurrenderVote(s, 3, 'yes', { nowMs: 12_000 });
+    expect(() => applySurrenderTimeout(s, { nowMs: 24_999 })).toThrow(/not expired/i);
+
+    // At t = 25_000 (15s elapsed), surrender is cancelled and 8_000ms turn timer resumes to 33_000
+    s = applySurrenderTimeout(s, { nowMs: 25_000 });
+    expect(s.paused).toBe(false);
+    expect(s.surrenderState).toBeNull();
+    expect(s.turnDeadlineMs).toBe(33_000);
+  });
+
+  it('sets bot teammates to Yes automatically when the vote opens', () => {
+    // 2 humans (seats 1, 3) + 1 bot (seat 5) -> bot is yes at open, remaining human (seat 3) still pending
+    const baseWithOneBot = make6SeatPlayingState({
+      botSeats: [5],
+    });
+    let s = startSurrender(baseWithOneBot, 1, { nowMs: 1_000, botSeats: [5] });
+    expect(s.paused).toBe(true);
+    expect(s.surrenderState?.votes).toEqual({
+      1: 'yes',
+      3: 'pending',
+      5: 'yes',
+    });
+    s = castSurrenderVote(s, 3, 'yes', { nowMs: 2_000 });
+    expect(s.phase).toBe('round_result');
+    expect(s.teamScores).toEqual([5, 0]);
+
+    // 1 human (seat 1) + 2 bots (seats 3, 5) -> starter + bots are all Yes, resolves at once
+    const baseWithTwoBots = make6SeatPlayingState({
+      botSeats: [3, 5],
+    });
+    const immediate = startSurrender(baseWithTwoBots, 1, { nowMs: 1_000, botSeats: [3, 5] });
+    expect(immediate.phase).toBe('round_result');
+    expect(immediate.teamScores).toEqual([5, 0]);
+  });
+
+  it('rejects opposing team votes, rejects duplicate surrender votes, rejects starting after round end, and rejects play/bid/pass/emoji while paused', () => {
+    const playingState = make6SeatPlayingState();
+    const pausedPlaying = startSurrender(playingState, 1, { nowMs: 1_000 });
+
+    // Opposing team vote rejected
+    expect(() =>
+      castSurrenderVote(pausedPlaying, 0, 'yes', { nowMs: 2_000 }),
+    ).toThrow(/only members of the surrendering team/i);
+
+    // Only one surrender vote can be open at a time (even from non-bidding seat)
+    expect(() => startSurrender(pausedPlaying, 3, { nowMs: 2_000 })).toThrow(
+      /already open/i,
+    );
+
+    // Play and emoji rejected while paused
+    const legalCard = playingState.hands[0][0].id;
+    expect(() => applyPureCardPlay(pausedPlaying, 0, legalCard)).toThrow(
+      'Surrender vote in progress',
+    );
+    expect(() => assertNotPaused(pausedPlaying)).toThrow(
+      'Surrender vote in progress',
+    );
+
+    // Bid and pass rejected while paused during bidding
+    const biddingState = make6SeatPlayingState({
+      phase: 'bidding',
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      holdUntil: 15_000,
+      bidPhaseDeadlineMs: 25_000,
+    });
+    const pausedBidding = startSurrender(biddingState, 1, { nowMs: 5_000 });
+    expect(() => applyPureBid(pausedBidding, 2, 6, { nowMs: 6_000 })).toThrow(
+      'Surrender vote in progress',
+    );
+    expect(() =>
+      applyPureBid(pausedBidding, 2, 'pass', { nowMs: 6_000 }),
+    ).toThrow('Surrender vote in progress');
+
+    // Cannot start after the round has ended
+    const endedState = make6SeatPlayingState({ phase: 'round_result' });
+    expect(() => startSurrender(endedState, 1)).toThrow(/after the round has ended/i);
   });
 });

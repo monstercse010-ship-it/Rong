@@ -300,6 +300,17 @@ export function useGameSocket() {
     send({ type: 'skipRound' });
   }, [send]);
 
+  const startSurrender = useCallback(() => {
+    send({ type: 'start_surrender' });
+  }, [send]);
+
+  const castSurrenderVote = useCallback(
+    (vote: 'yes' | 'no') => {
+      send({ type: 'cast_surrender_vote', vote });
+    },
+    [send],
+  );
+
   const sendEmoji = useCallback(
     (kind: EmojiKind, emoji: string, recipientSeatIndex?: number) => {
       send({ type: 'send_emoji', kind, emoji, recipientSeatIndex });
@@ -347,6 +358,8 @@ export function useGameSocket() {
     selectTrump,
     playCard,
     skipRound,
+    startSurrender,
+    castSurrenderVote,
     sendEmoji,
     decideNumberOnly,
     nextRound,

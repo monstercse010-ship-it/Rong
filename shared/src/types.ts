@@ -101,10 +101,23 @@ export interface TrickResolution {
     | 'led-suit';
 }
 
+export type SurrenderVoteChoice = 'yes' | 'no' | 'pending';
+
+export interface SurrenderState {
+  team: TeamId;
+  votes: Record<number, SurrenderVoteChoice>;
+  startedAt: number;
+  deadlineAt: number;
+  paused: boolean;
+  initiatorSeatIndex: number;
+}
+
 export interface RoundSummary {
   roundNumber: number;
   voidReason: 'all_skipped' | 'number_only_dismissed' | null;
   skipReason?: 'Skipped (bid met)' | 'Skipped (bid cannot be met)' | null;
+  surrenderedByTeam?: TeamId | null;
+  surrenderLabel?: string | null;
   bidderSeatIndex: number | null;
   biddingTeam: TeamId | null;
   bidAmount: number | null;
@@ -160,6 +173,8 @@ export interface RoomView {
   matchWinnerTeam: TeamId | null;
   lastJokerEventId?: number;
   lastTrumpEventId?: number;
+  paused?: boolean;
+  surrenderState?: SurrenderState | null;
   statusMessage: string;
 }
 
@@ -234,6 +249,13 @@ export type ClientMessage =
     }
   | {
       type: 'skipRound';
+    }
+  | {
+      type: 'start_surrender';
+    }
+  | {
+      type: 'cast_surrender_vote';
+      vote: 'yes' | 'no';
     }
   | {
       type: 'send_emoji';

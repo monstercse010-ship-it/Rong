@@ -20,6 +20,8 @@ export const BOT_BID_FIRST_DELAY_MS = 5_000;
 export const BID_TURN_MS = 10_000;
 export const TRUMP_SELECTION_MS = 15_000;
 export const PLAY_TURN_MS = 10_000;
+/** 15-second timer for a team surrender vote. */
+export const SURRENDER_VOTE_MS = 15_000;
 /** 10-second decision window when a player is dealt a number-only hand (2..10 only). */
 export const NUMBER_ONLY_DECISION_MS = 10_000;
 /** [ASSUMED] Maximum number-only hand redeals per round before continuing normally. */

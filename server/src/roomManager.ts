@@ -6,6 +6,7 @@ import {
   HOLD_MS,
   NUMBER_ONLY_DECISION_MS,
   PLAY_TURN_MS,
+  SURRENDER_VOTE_MS as SHARED_SURRENDER_VOTE_MS,
   TRUMP_SELECTION_MS,
   applyPureBid,
   applyPureBidTimeout,
@@ -17,6 +18,9 @@ import {
   applyPureSkipRound,
   applyPureTrumpChoice,
   applyPureTrumpTimeout,
+  applySurrenderTimeout,
+  assertNotPaused,
+  castSurrenderVote,
   chooseBotBid,
   chooseBotCard,
   chooseBotTrump,
@@ -27,6 +31,7 @@ import {
   getTeamName,
   getTotalTricksPerRound,
   startPureRound,
+  startSurrender,
   type BotDifficulty,
   type Card,
   type ClientMessage,
@@ -72,6 +77,29 @@ interface RoomInternal {
   botTimer: ReturnType<typeof setTimeout> | null;
   botTimers: Map<number, ReturnType<typeof setTimeout>>;
   transitionTimer: ReturnType<typeof setTimeout> | null;
+  surrenderTimer: ReturnType<typeof setTimeout> | null;
+  botTimerMeta: {
+    scheduledAtMs: number;
+    delayMs: number;
+    phase: 'trump_selection' | 'playing';
+    seatIndex: number;
+  } | null;
+  transitionMeta: {
+    scheduledAtMs: number;
+    delayMs: number;
+    next: PureMatchState;
+  } | null;
+  pausedTurnState: {
+    phase: 'trump_selection' | 'playing';
+    seatIndex: number;
+    remainingTurnMs: number;
+    durationMs: number;
+    remainingBotMs: number | null;
+  } | null;
+  pausedTransitionState: {
+    remainingMs: number;
+    next: PureMatchState;
+  } | null;
   lastJokerEventId: number;
   lastTrumpEventId: number;
   lastEmojiEventId: number;
@@ -93,6 +121,7 @@ export interface RoomManagerOptions {
   bidPhaseMaxMs?: number;
   bidHoldMs?: number;
   numberOnlyDecisionMs?: number;
+  surrenderVoteMs?: number;
   trickPauseMs?: number;
   redealPauseMs?: number;
   dealHandsFn?: (mode: GameMode) => Card[][];
@@ -136,6 +165,10 @@ export const BID_PHASE_MAX_MS = parseDelayEnv(
 export const BOT_BID_MIN_DELAY_MS = 1000;
 export const BOT_BID_MAX_DELAY_MS = 2000;
 export const BID_HOLD_MS = parseDelayEnv(process.env.BID_HOLD_MS, HOLD_MS);
+export const SURRENDER_VOTE_MS = parseDelayEnv(
+  process.env.SURRENDER_VOTE_MS,
+  SHARED_SURRENDER_VOTE_MS,
+);
 export const TRICK_PAUSE_MS = parseDelayEnv(process.env.TRICK_PAUSE_MS, 2500);
 const DEFAULT_REDEAL_PAUSE_MS = 1400;
 
@@ -151,6 +184,7 @@ export class RoomManager {
   private bidPhaseMaxMs: number;
   private bidHoldMs: number;
   private numberOnlyDecisionMs: number;
+  private surrenderVoteMs: number;
   private trickPauseMs: number;
   private redealPauseMs: number;
   private dealHandsFn?: (mode: GameMode) => Card[][];
@@ -174,6 +208,7 @@ export class RoomManager {
     this.bidHoldMs = options?.bidHoldMs ?? BID_HOLD_MS;
     this.numberOnlyDecisionMs =
       options?.numberOnlyDecisionMs ?? NUMBER_ONLY_DECISION_MS;
+    this.surrenderVoteMs = options?.surrenderVoteMs ?? SURRENDER_VOTE_MS;
     this.trickPauseMs = options?.trickPauseMs ?? TRICK_PAUSE_MS;
     this.redealPauseMs = options?.redealPauseMs ?? DEFAULT_REDEAL_PAUSE_MS;
     this.dealHandsFn = options?.dealHandsFn;
@@ -252,6 +287,12 @@ export class RoomManager {
       case 'skipRound':
         this.handleSkipRound(ws);
         break;
+      case 'start_surrender':
+        this.handleStartSurrender(ws);
+        break;
+      case 'cast_surrender_vote':
+        this.handleCastSurrenderVote(ws, msg.vote);
+        break;
       case 'send_emoji':
         this.handleSendEmoji(ws, msg.kind, msg.emoji, msg.recipientSeatIndex);
         break;
@@ -322,6 +363,11 @@ export class RoomManager {
       botTimer: null,
       botTimers: new Map(),
       transitionTimer: null,
+      surrenderTimer: null,
+      botTimerMeta: null,
+      transitionMeta: null,
+      pausedTurnState: null,
+      pausedTransitionState: null,
       lastJokerEventId: 0,
       lastTrumpEventId: 0,
       lastEmojiEventId: 0,
@@ -648,11 +694,15 @@ export class RoomManager {
     }
 
     this.clearTimers(room);
+    const botSeats = room.seats
+      .filter((s) => s.kind === 'bot')
+      .map((s) => s.seatIndex);
     const initialMatch = createPureMatchState(room.mode, [0, 0], {
       nowMs: Date.now(),
       decisionMs: this.numberOnlyDecisionMs,
       bidPhaseMaxMs: this.bidPhaseMaxMs,
       hands: this.dealHandsFn?.(room.mode),
+      botSeats,
     });
     room.match = initialMatch;
     room.lastRoundSummary = null;
@@ -699,11 +749,15 @@ export class RoomManager {
     }
 
     this.clearTimers(room);
+    const botSeats = room.seats
+      .filter((s) => s.kind === 'bot')
+      .map((s) => s.seatIndex);
     room.match = startPureRound(room.match, {
       nowMs: Date.now(),
       decisionMs: this.numberOnlyDecisionMs,
       bidPhaseMaxMs: this.bidPhaseMaxMs,
       hands: this.dealHandsFn?.(room.mode),
+      botSeats,
     });
     room.phase = room.match.phase;
     room.lastRoundSummary = null;
@@ -787,6 +841,10 @@ export class RoomManager {
 
     if (!room.match || room.phase !== 'bidding') {
       this.sendError(ws, 'Bidding phase has closed.');
+      return;
+    }
+    if (room.match.paused || room.match.surrenderState?.paused) {
+      this.sendError(ws, 'Surrender vote in progress');
       return;
     }
 
@@ -887,6 +945,10 @@ export class RoomManager {
       this.sendError(ws, 'Not currently selecting trump suit.');
       return;
     }
+    if (room.match.paused || room.match.surrenderState?.paused) {
+      this.sendError(ws, 'Surrender vote in progress');
+      return;
+    }
     if (room.match.currentTurnSeatIndex !== session.seatIndex) {
       this.sendError(ws, 'Only the highest bidder can choose the trump suit.');
       return;
@@ -929,6 +991,10 @@ export class RoomManager {
       this.sendError(ws, 'Not currently in card play phase.');
       return;
     }
+    if (room.match.paused || room.match.surrenderState?.paused) {
+      this.sendError(ws, 'Surrender vote in progress');
+      return;
+    }
     if (room.match.currentTurnSeatIndex !== session.seatIndex) {
       this.sendError(ws, 'It is not your turn to play.');
       return;
@@ -957,6 +1023,10 @@ export class RoomManager {
       (room.phase !== 'playing' && room.phase !== 'trick_resolution')
     ) {
       this.sendError(ws, 'Cannot skip round outside active play.');
+      return;
+    }
+    if (room.match.paused || room.match.surrenderState?.paused) {
+      this.sendError(ws, 'Surrender vote in progress');
       return;
     }
 
@@ -1031,9 +1101,21 @@ export class RoomManager {
     }
 
     this.broadcastState(room);
+    this.scheduleTrickTransition(room, next, this.trickPauseMs);
+  }
 
+  private scheduleTrickTransition(
+    room: RoomInternal,
+    next: PureMatchState,
+    delayMs: number,
+  ): void {
+    const scheduledAtMs = Date.now();
+    room.transitionMeta = { scheduledAtMs, delayMs, next };
     room.transitionTimer = setTimeout(() => {
-      if (!room.match) return;
+      room.transitionMeta = null;
+      if (!room.match || room.match.paused || room.match.surrenderState?.paused) {
+        return;
+      }
       if (next.phase === 'playing') {
         room.phase = 'playing';
         const leader = room.seats[next.currentTurnSeatIndex!];
@@ -1043,7 +1125,7 @@ export class RoomManager {
       } else {
         this.finalizeRoundOrMatch(room, next);
       }
-    }, this.trickPauseMs);
+    }, delayMs);
   }
 
   private finalizeRoundOrMatch(room: RoomInternal, next: PureMatchState): void {
@@ -1079,7 +1161,9 @@ export class RoomManager {
     } else if (summary) {
       const teamLabel =
         summary.biddingTeam !== null ? getTeamName(summary.biddingTeam) : 'Team';
-      if (summary.skipReason) {
+      if (summary.surrenderLabel) {
+        room.statusMessage = summary.surrenderLabel;
+      } else if (summary.skipReason) {
         room.statusMessage = `${teamLabel} round ended: ${summary.skipReason} (${summary.scoreDeltas[summary.biddingTeam ?? 0] > 0 ? `+${summary.bidAmount}` : `-${summary.bidAmount}`}).`;
       } else {
         room.statusMessage = summary.bidMet
@@ -1185,15 +1269,34 @@ export class RoomManager {
     };
 
     if (seat.kind === 'bot') {
+      const botDelay = this.botDelayMs;
+      room.botTimerMeta = {
+        scheduledAtMs: Date.now(),
+        delayMs: botDelay,
+        phase,
+        seatIndex,
+      };
       room.botTimer = setTimeout(() => {
+        room.botTimerMeta = null;
         this.executeBotTurn(room, phase, seatIndex);
-      }, this.botDelayMs);
+      }, botDelay);
       return;
     }
 
+    this.scheduleHumanTurnTimeout(room, phase, seatIndex, durationMs);
+  }
+
+  private scheduleHumanTurnTimeout(
+    room: RoomInternal,
+    phase: 'trump_selection' | 'playing',
+    seatIndex: number,
+    waitMs: number,
+  ): void {
     room.turnTimer = setTimeout(() => {
       if (
         !room.match ||
+        room.match.paused ||
+        room.match.surrenderState?.paused ||
         room.phase !== phase ||
         room.match.currentTurnSeatIndex !== seatIndex
       ) {
@@ -1207,7 +1310,7 @@ export class RoomManager {
         const next = applyPurePlayTimeout(room.match);
         this.afterCardPlayState(room, next, seatIndex, prevTrick, true);
       }
-    }, durationMs);
+    }, waitMs);
   }
 
   private scheduleHoldTimer(room: RoomInternal, holdUntil: number): void {
@@ -1357,7 +1460,12 @@ export class RoomManager {
 
   private executeBotBid(room: RoomInternal, seatIndex: number): void {
     const match = room.match;
-    if (!match || room.phase !== 'bidding') {
+    if (
+      !match ||
+      room.phase !== 'bidding' ||
+      match.paused ||
+      match.surrenderState?.paused
+    ) {
       return;
     }
     if (match.highestBidderSeatIndex === seatIndex) {
@@ -1404,7 +1512,13 @@ export class RoomManager {
     seatIndex: number,
   ): void {
     const match = room.match;
-    if (!match || room.phase !== phase || match.currentTurnSeatIndex !== seatIndex) {
+    if (
+      !match ||
+      room.phase !== phase ||
+      match.currentTurnSeatIndex !== seatIndex ||
+      match.paused ||
+      match.surrenderState?.paused
+    ) {
       return;
     }
     const seat = room.seats[seatIndex];
@@ -1435,7 +1549,240 @@ export class RoomManager {
     }
   }
 
-  private clearTimers(room: RoomInternal): void {
+  private handleStartSurrender(ws: WebSocket): void {
+    const ctx = this.requireSession(ws);
+    if (!ctx) return;
+    const { room, session } = ctx;
+
+    if (
+      !room.match ||
+      room.phase === 'lobby' ||
+      room.phase === 'number_only_check' ||
+      room.phase === 'round_result' ||
+      room.phase === 'match_over' ||
+      room.match.phase === 'round_result' ||
+      room.match.phase === 'match_over'
+    ) {
+      this.sendError(ws, 'Cannot start surrender outside an active round.');
+      return;
+    }
+
+    const actorSeat = room.seats[session.seatIndex];
+    if (!actorSeat || actorSeat.kind !== 'human') {
+      this.sendError(ws, 'Only seated human players may start a surrender vote.');
+      return;
+    }
+
+    const nowMs = Date.now();
+    const botSeats = room.seats
+      .filter((s) => s.kind === 'bot')
+      .map((s) => s.seatIndex);
+
+    try {
+      const next = startSurrender(room.match, session.seatIndex, {
+        nowMs,
+        botSeats,
+        voteDurationMs: this.surrenderVoteMs,
+      });
+
+      if (next.phase === 'round_result' || next.phase === 'match_over') {
+        this.finalizeRoundOrMatch(room, next);
+        return;
+      }
+
+      if (
+        (room.phase === 'trump_selection' || room.phase === 'playing') &&
+        room.match.currentTurnSeatIndex !== null
+      ) {
+        const turnSeat = room.match.currentTurnSeatIndex;
+        const durationMs =
+          room.phase === 'trump_selection' ? TRUMP_SELECTION_MS : PLAY_TURN_MS;
+        const remainingTurnMs =
+          room.turnDeadline !== null
+            ? Math.max(0, room.turnDeadline.expiresAtMs - nowMs)
+            : durationMs;
+        const remainingBotMs =
+          room.botTimerMeta &&
+          room.botTimerMeta.phase === room.phase &&
+          room.botTimerMeta.seatIndex === turnSeat
+            ? Math.max(
+                0,
+                room.botTimerMeta.scheduledAtMs + room.botTimerMeta.delayMs - nowMs,
+              )
+            : null;
+        room.pausedTurnState = {
+          phase: room.phase,
+          seatIndex: turnSeat,
+          remainingTurnMs,
+          durationMs: room.turnDeadline?.durationMs ?? durationMs,
+          remainingBotMs,
+        };
+      } else {
+        room.pausedTurnState = null;
+      }
+
+      if (room.phase === 'trick_resolution' && room.transitionMeta) {
+        room.pausedTransitionState = {
+          remainingMs: Math.max(
+            0,
+            room.transitionMeta.scheduledAtMs + room.transitionMeta.delayMs - nowMs,
+          ),
+          next: room.transitionMeta.next,
+        };
+      } else {
+        room.pausedTransitionState = null;
+      }
+
+      this.clearGameTimers(room);
+      room.match = next;
+      room.turnDeadline = null;
+      room.statusMessage = 'Match paused: surrender vote';
+      this.scheduleSurrenderTimer(room, next.surrenderState!.deadlineAt);
+      this.broadcastState(room);
+    } catch (err) {
+      this.sendError(
+        ws,
+        err instanceof Error ? err.message : 'Unable to start surrender vote.',
+      );
+    }
+  }
+
+  private handleCastSurrenderVote(ws: WebSocket, vote: 'yes' | 'no'): void {
+    const ctx = this.requireSession(ws);
+    if (!ctx) return;
+    const { room, session } = ctx;
+
+    if (!room.match || !room.match.surrenderState?.paused) {
+      this.sendError(ws, 'No surrender vote is currently open.');
+      return;
+    }
+
+    try {
+      const next = castSurrenderVote(room.match, session.seatIndex, vote, {
+        nowMs: Date.now(),
+      });
+
+      if (next.phase === 'round_result' || next.phase === 'match_over') {
+        this.clearSurrenderTimer(room);
+        room.pausedTurnState = null;
+        room.pausedTransitionState = null;
+        this.finalizeRoundOrMatch(room, next);
+        return;
+      }
+
+      if (!next.paused || !next.surrenderState) {
+        this.clearSurrenderTimer(room);
+        const voterName = room.seats[session.seatIndex]?.name ?? 'Player';
+        this.resumeAfterSurrenderCancelled(
+          room,
+          next,
+          `${voterName} voted No — surrender cancelled. Match resumed.`,
+        );
+        return;
+      }
+
+      room.match = next;
+      this.broadcastState(room);
+    } catch (err) {
+      this.sendError(
+        ws,
+        err instanceof Error ? err.message : 'Invalid surrender vote.',
+      );
+    }
+  }
+
+  private scheduleSurrenderTimer(room: RoomInternal, deadlineAt: number): void {
+    this.clearSurrenderTimer(room);
+    const waitMs = Math.max(0, deadlineAt - Date.now());
+    room.surrenderTimer = setTimeout(() => {
+      room.surrenderTimer = null;
+      if (!room.match || !room.match.surrenderState?.paused) {
+        return;
+      }
+      const next = applySurrenderTimeout(room.match, {
+        nowMs: Math.max(Date.now(), deadlineAt),
+      });
+      this.resumeAfterSurrenderCancelled(
+        room,
+        next,
+        'Surrender vote timed out — match resumed.',
+      );
+    }, waitMs);
+  }
+
+  private resumeAfterSurrenderCancelled(
+    room: RoomInternal,
+    next: PureMatchState,
+    statusMessage: string,
+  ): void {
+    room.match = next;
+    room.statusMessage = statusMessage;
+
+    if (room.pausedTransitionState) {
+      const pausedTrans = room.pausedTransitionState;
+      room.pausedTransitionState = null;
+      room.pausedTurnState = null;
+      room.phase = 'trick_resolution';
+      room.turnDeadline = null;
+      this.scheduleTrickTransition(room, pausedTrans.next, pausedTrans.remainingMs);
+      this.broadcastState(room);
+      return;
+    }
+
+    if (next.phase === 'bidding') {
+      room.pausedTurnState = null;
+      room.phase = 'bidding';
+      this.scheduleTurn(room);
+      this.broadcastState(room);
+      return;
+    }
+
+    if (
+      (next.phase === 'trump_selection' || next.phase === 'playing') &&
+      room.pausedTurnState
+    ) {
+      const pausedTurn = room.pausedTurnState;
+      room.pausedTurnState = null;
+      room.phase = pausedTurn.phase;
+      room.turnDeadline = {
+        seatIndex: pausedTurn.seatIndex,
+        phase: pausedTurn.phase,
+        expiresAtMs: Date.now() + pausedTurn.remainingTurnMs,
+        durationMs: pausedTurn.durationMs,
+      };
+
+      const activeSeat = room.seats[pausedTurn.seatIndex];
+      if (activeSeat?.kind === 'bot') {
+        const botDelay = pausedTurn.remainingBotMs ?? this.botDelayMs;
+        room.botTimerMeta = {
+          scheduledAtMs: Date.now(),
+          delayMs: botDelay,
+          phase: pausedTurn.phase,
+          seatIndex: pausedTurn.seatIndex,
+        };
+        room.botTimer = setTimeout(() => {
+          room.botTimerMeta = null;
+          this.executeBotTurn(room, pausedTurn.phase, pausedTurn.seatIndex);
+        }, botDelay);
+      } else {
+        this.scheduleHumanTurnTimeout(
+          room,
+          pausedTurn.phase,
+          pausedTurn.seatIndex,
+          pausedTurn.remainingTurnMs,
+        );
+      }
+      this.broadcastState(room);
+      return;
+    }
+
+    room.pausedTurnState = null;
+    room.phase = next.phase;
+    this.scheduleTurn(room);
+    this.broadcastState(room);
+  }
+
+  private clearGameTimers(room: RoomInternal): void {
     if (room.turnTimer) {
       clearTimeout(room.turnTimer);
       room.turnTimer = null;
@@ -1448,6 +1795,7 @@ export class RoomManager {
       clearTimeout(room.botTimer);
       room.botTimer = null;
     }
+    room.botTimerMeta = null;
     for (const timer of room.botTimers.values()) {
       clearTimeout(timer);
     }
@@ -1456,6 +1804,21 @@ export class RoomManager {
       clearTimeout(room.transitionTimer);
       room.transitionTimer = null;
     }
+    room.transitionMeta = null;
+  }
+
+  private clearSurrenderTimer(room: RoomInternal): void {
+    if (room.surrenderTimer) {
+      clearTimeout(room.surrenderTimer);
+      room.surrenderTimer = null;
+    }
+  }
+
+  private clearTimers(room: RoomInternal): void {
+    this.clearGameTimers(room);
+    this.clearSurrenderTimer(room);
+    room.pausedTurnState = null;
+    room.pausedTransitionState = null;
   }
 
   private broadcastState(room: RoomInternal): void {
@@ -1498,7 +1861,9 @@ export class RoomManager {
     });
 
     const myHand = match ? (match.hands[viewerSeatIndex] ?? []) : [];
+    const isPaused = Boolean(match?.paused || match?.surrenderState?.paused);
     const canPlay =
+      !isPaused &&
       room.phase === 'playing' &&
       match !== null &&
       match.currentTurnSeatIndex === viewerSeatIndex;
@@ -1548,6 +1913,8 @@ export class RoomManager {
       matchWinnerTeam: match?.matchWinnerTeam ?? null,
       lastJokerEventId: room.lastJokerEventId,
       lastTrumpEventId: room.lastTrumpEventId,
+      paused: isPaused,
+      surrenderState: match?.surrenderState ?? null,
       statusMessage: room.statusMessage,
     };
   }
@@ -1594,6 +1961,16 @@ export class RoomManager {
     const ctx = this.requireSession(ws);
     if (!ctx) return;
     const { room, session } = ctx;
+
+    try {
+      assertNotPaused(room.match);
+    } catch (err) {
+      this.sendError(
+        ws,
+        err instanceof Error ? err.message : 'Surrender vote in progress',
+      );
+      return;
+    }
 
     if (kind !== 'broadcast' && kind !== 'private') {
       this.sendError(ws, 'Invalid emoji reaction kind.');

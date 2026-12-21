@@ -6,6 +6,7 @@ import {
   HOLD_MS,
   NUMBER_ONLY_DECISION_MS,
   NUMBER_ONLY_REDEAL_LIMIT,
+  SURRENDER_VOTE_MS,
   VALID_BIDS,
   canAnyoneStillBid,
   checkMatchWinner,
@@ -16,6 +17,7 @@ import {
   getLegalMoves,
   getSeatBidStatus,
   getTeamForSeat,
+  getTeamName,
   getTotalTricksPerRound,
   resolveHighestBid,
   roundOutcomeDecided,
@@ -28,6 +30,8 @@ import type {
   PlayerBidState,
   RoundSummary,
   Suit,
+  SurrenderState,
+  SurrenderVoteChoice,
   TeamId,
   TrickResolution,
 } from './types.js';
@@ -39,6 +43,12 @@ export type PurePhase =
   | 'playing'
   | 'round_result'
   | 'match_over';
+
+export interface PausedTimerSnapshot {
+  holdRemainingMs: number | null;
+  bidPhaseRemainingMs: number | null;
+  turnRemainingMs: number | null;
+}
 
 export interface PureMatchState {
   mode: GameMode;
@@ -59,6 +69,16 @@ export interface PureMatchState {
   biddingStartedAtMs?: number | null;
   /** Epoch ms maximum cap for the bidding phase (BID_PHASE_MAX_MS = 20s). */
   bidPhaseDeadlineMs?: number | null;
+  /** Optional epoch ms deadline for active turn (trump selection / card play). */
+  turnDeadlineMs?: number | null;
+  /** Seat indices of bots in the match (used to auto-vote Yes for bot teammates on surrender). */
+  botSeats?: number[];
+  /** Active team surrender vote state, or null when no vote is open. */
+  surrenderState?: SurrenderState | null;
+  /** True while an active surrender vote pauses gameplay and timers. */
+  paused?: boolean;
+  /** Snapshot of remaining timer ms while paused by a surrender vote. */
+  pausedRemainingTimers?: PausedTimerSnapshot | null;
   highestBid: number | null;
   highestBidderSeatIndex: number | null;
   bidHistory: BidAction[];
@@ -94,6 +114,11 @@ export function createPureMatchState(
     holdUntil: null,
     biddingStartedAtMs: null,
     bidPhaseDeadlineMs: null,
+    turnDeadlineMs: null,
+    botSeats: [],
+    surrenderState: null,
+    paused: false,
+    pausedRemainingTimers: null,
     highestBid: null,
     highestBidderSeatIndex: null,
     bidHistory: [],
@@ -124,6 +149,7 @@ export interface StartRoundOptions {
   decisionMs?: number;
   bidPhaseMaxMs?: number;
   hands?: Card[][];
+  botSeats?: number[];
   preserveRoundAndDealer?: boolean;
   numberOnlyRedealCount?: number;
 }
@@ -173,6 +199,11 @@ export function startPureRound(
     holdUntil: null,
     biddingStartedAtMs: inNumberOnlyCheck ? null : nowMs,
     bidPhaseDeadlineMs: inNumberOnlyCheck ? null : nowMs + bidPhaseMaxMs,
+    turnDeadlineMs: null,
+    botSeats: opts.botSeats ? [...opts.botSeats] : [...(state.botSeats ?? [])],
+    surrenderState: null,
+    paused: false,
+    pausedRemainingTimers: null,
     highestBid: null,
     highestBidderSeatIndex: null,
     bidHistory: [],
@@ -382,6 +413,7 @@ export function applyPureBid(
   bid: number | 'pass',
   rngOrOptions: (() => number) | ApplyPureBidOptions = Math.random,
 ): PureMatchState {
+  assertNotPaused(state);
   if (state.phase !== 'bidding') {
     throw new Error('Cannot place bid outside bidding phase.');
   }
@@ -505,6 +537,7 @@ export function applyPureHoldExpiry(
   nowOrOptions: number | { nowMs?: number; rng?: () => number } = Date.now(),
   rngArg: () => number = Math.random,
 ): PureMatchState {
+  assertNotPaused(state);
   if (state.phase !== 'bidding') {
     throw new Error('No active bidding phase.');
   }
@@ -549,6 +582,7 @@ export function applyPureBidTimeout(
   state: PureMatchState,
   rngOrOptions: (() => number) | { rng?: () => number; nowMs?: number } = Math.random,
 ): PureMatchState {
+  assertNotPaused(state);
   if (state.phase !== 'bidding') {
     throw new Error('No active bidding phase.');
   }
@@ -587,6 +621,7 @@ export function applyPureTrumpChoice(
   seatIndex: number,
   suit: Suit,
 ): PureMatchState {
+  assertNotPaused(state);
   if (state.phase !== 'trump_selection') {
     throw new Error('Cannot select trump outside trump_selection phase.');
   }
@@ -618,6 +653,7 @@ export function applyPureCardPlay(
   seatIndex: number,
   cardId: string,
 ): PureMatchState {
+  assertNotPaused(state);
   if (state.phase !== 'playing') {
     throw new Error('Cannot play a card outside playing phase.');
   }
@@ -756,6 +792,7 @@ export function applyPurePlayTimeout(
 }
 
 export function applyPureSkipRound(state: PureMatchState): PureMatchState {
+  assertNotPaused(state);
   if (
     state.phase !== 'playing' ||
     state.highestBidderSeatIndex === null ||
@@ -806,4 +843,272 @@ export function applyPureSkipRound(state: PureMatchState): PureMatchState {
     currentTurnSeatIndex: null,
     matchWinnerTeam: winner,
   };
+}
+
+/** Throws "Surrender vote in progress" whenever a surrender vote pauses the match. */
+export function assertNotPaused(
+  state: Pick<PureMatchState, 'paused' | 'surrenderState'> | null | undefined,
+): void {
+  if (state && (state.paused || state.surrenderState?.paused)) {
+    throw new Error('Surrender vote in progress');
+  }
+}
+
+export interface StartSurrenderOptions {
+  nowMs?: number;
+  botSeats?: readonly number[];
+  voteDurationMs?: number;
+}
+
+export interface SurrenderVoteOptions {
+  nowMs?: number;
+}
+
+/**
+ * Computes round points for a completed team surrender using the active bid value:
+ * bidding team gets +bid, surrendering team gets 0.
+ */
+export function surrenderScore(
+  state: Pick<PureMatchState, 'highestBid' | 'highestBidderSeatIndex'>,
+  surrenderingTeam: TeamId,
+): [number, number] {
+  if (state.highestBid === null || state.highestBidderSeatIndex === null) {
+    throw new Error('Cannot compute surrender score without an active bid.');
+  }
+  const biddingTeam = getTeamForSeat(state.highestBidderSeatIndex);
+  if (surrenderingTeam === biddingTeam) {
+    throw new Error('Your team made the bid and cannot surrender');
+  }
+  const bid = state.highestBid;
+  return biddingTeam === 0 ? [bid, 0] : [0, bid];
+}
+
+function resolveSurrenderWin(
+  state: PureMatchState,
+  surrenderingTeam: TeamId,
+): PureMatchState {
+  const scoreDeltas = surrenderScore(state, surrenderingTeam);
+  const nextScores: [number, number] = [
+    state.teamScores[0] + scoreDeltas[0],
+    state.teamScores[1] + scoreDeltas[1],
+  ];
+  const biddingTeam = getTeamForSeat(state.highestBidderSeatIndex!);
+  const summary: RoundSummary = {
+    roundNumber: state.roundNumber,
+    voidReason: null,
+    skipReason: null,
+    surrenderedByTeam: surrenderingTeam,
+    surrenderLabel: `Surrendered by ${getTeamName(surrenderingTeam)}`,
+    bidderSeatIndex: state.highestBidderSeatIndex,
+    biddingTeam,
+    bidAmount: state.highestBid,
+    trumpSuit: state.trumpSuit,
+    teamTricks: [...state.teamTricks] as [number, number],
+    bidMet: null,
+    scoreDeltas,
+    teamTotalsAfter: nextScores,
+    lastTrickVoided: state.lastTrickVoided,
+  };
+
+  const winner = checkMatchWinner(nextScores);
+  return {
+    ...state,
+    phase: winner !== null ? 'match_over' : 'round_result',
+    currentTrick: [],
+    teamScores: nextScores,
+    roundHistory: [...state.roundHistory, summary],
+    currentTurnSeatIndex: null,
+    matchWinnerTeam: winner,
+    surrenderState: null,
+    paused: false,
+    pausedRemainingTimers: null,
+    holdUntil: null,
+    bidPhaseDeadlineMs: null,
+    biddingStartedAtMs: null,
+    turnDeadlineMs: null,
+  };
+}
+
+function resumeFromCancelledSurrender(
+  state: PureMatchState,
+  resumeNowMs: number,
+): PureMatchState {
+  const snapshot = state.pausedRemainingTimers;
+  const startedAt = state.surrenderState?.startedAt ?? resumeNowMs;
+  const pauseElapsedMs = Math.max(0, resumeNowMs - startedAt);
+
+  return {
+    ...state,
+    surrenderState: null,
+    paused: false,
+    pausedRemainingTimers: null,
+    holdUntil:
+      snapshot?.holdRemainingMs != null
+        ? resumeNowMs + snapshot.holdRemainingMs
+        : null,
+    bidPhaseDeadlineMs:
+      snapshot?.bidPhaseRemainingMs != null
+        ? resumeNowMs + snapshot.bidPhaseRemainingMs
+        : null,
+    turnDeadlineMs:
+      snapshot?.turnRemainingMs != null
+        ? resumeNowMs + snapshot.turnRemainingMs
+        : null,
+    biddingStartedAtMs:
+      state.biddingStartedAtMs != null
+        ? state.biddingStartedAtMs + pauseElapsedMs
+        : null,
+  };
+}
+
+/**
+ * Opens a 15-second team surrender vote for the non-bidding team (`seatIndex`'s team).
+ * Rejects the bidding team. Sets starter and bot teammates to `'yes'`, and other humans to `'pending'`.
+ */
+export function startSurrender(
+  state: PureMatchState,
+  seatIndex: number,
+  options: StartSurrenderOptions = {},
+): PureMatchState {
+  if (!Number.isInteger(seatIndex) || seatIndex < 0 || seatIndex >= state.mode) {
+    throw new Error(`Invalid seat ${seatIndex}.`);
+  }
+  if (
+    state.phase === 'round_result' ||
+    state.phase === 'match_over' ||
+    state.phase === 'number_only_check'
+  ) {
+    throw new Error('Cannot start surrender after the round has ended.');
+  }
+  if (state.highestBid === null || state.highestBidderSeatIndex === null) {
+    throw new Error('Cannot start surrender before a bid has been placed.');
+  }
+  if (state.paused || state.surrenderState) {
+    throw new Error('A surrender vote is already open.');
+  }
+
+  const botSeatSet = new Set<number>(options.botSeats ?? state.botSeats ?? []);
+  if (botSeatSet.has(seatIndex)) {
+    throw new Error('Bots cannot start a surrender vote.');
+  }
+
+  const team = getTeamForSeat(seatIndex);
+  const biddingTeam = getTeamForSeat(state.highestBidderSeatIndex);
+  if (team === biddingTeam) {
+    throw new Error('Your team made the bid and cannot surrender');
+  }
+
+  const nowMs = options.nowMs ?? Date.now();
+  const voteDurationMs = options.voteDurationMs ?? SURRENDER_VOTE_MS;
+  const votes: Record<number, SurrenderVoteChoice> = {};
+  for (let s = 0; s < state.mode; s += 1) {
+    if (getTeamForSeat(s) === team) {
+      votes[s] = s === seatIndex || botSeatSet.has(s) ? 'yes' : 'pending';
+    }
+  }
+
+  if (Object.values(votes).every((v) => v === 'yes')) {
+    return resolveSurrenderWin(state, team);
+  }
+
+  const pausedRemainingTimers: PausedTimerSnapshot = {
+    holdRemainingMs:
+      state.holdUntil != null ? Math.max(0, state.holdUntil - nowMs) : null,
+    bidPhaseRemainingMs:
+      state.bidPhaseDeadlineMs != null
+        ? Math.max(0, state.bidPhaseDeadlineMs - nowMs)
+        : null,
+    turnRemainingMs:
+      state.turnDeadlineMs != null
+        ? Math.max(0, state.turnDeadlineMs - nowMs)
+        : null,
+  };
+
+  return {
+    ...state,
+    paused: true,
+    pausedRemainingTimers,
+    holdUntil: null,
+    bidPhaseDeadlineMs: null,
+    turnDeadlineMs: null,
+    surrenderState: {
+      team,
+      votes,
+      startedAt: nowMs,
+      deadlineAt: nowMs + voteDurationMs,
+      paused: true,
+      initiatorSeatIndex: seatIndex,
+    },
+  };
+}
+
+/**
+ * Records a `'yes'` or `'no'` surrender vote from a pending human member of the surrendering team.
+ * Resolves the round if every team member voted `'yes'`; resumes play if `'no'`.
+ */
+export function castSurrenderVote(
+  state: PureMatchState,
+  seatIndex: number,
+  vote: 'yes' | 'no',
+  options: SurrenderVoteOptions = {},
+): PureMatchState {
+  const activeVote = state.surrenderState;
+  if (!activeVote || !activeVote.paused) {
+    throw new Error('No surrender vote is currently open.');
+  }
+  if (vote !== 'yes' && vote !== 'no') {
+    throw new Error(`Invalid surrender vote "${String(vote)}".`);
+  }
+  if (!Number.isInteger(seatIndex) || seatIndex < 0 || seatIndex >= state.mode) {
+    throw new Error(`Invalid seat ${seatIndex}.`);
+  }
+  if (getTeamForSeat(seatIndex) !== activeVote.team) {
+    throw new Error('Only members of the surrendering team may vote.');
+  }
+  const botSeatSet = new Set<number>(state.botSeats ?? []);
+  if (botSeatSet.has(seatIndex) || activeVote.votes[seatIndex] !== 'pending') {
+    throw new Error('Only pending human members of the surrendering team may vote.');
+  }
+
+  const nowMs = options.nowMs ?? Date.now();
+  if (nowMs >= activeVote.deadlineAt) {
+    throw new Error('Surrender vote timer has expired.');
+  }
+
+  if (vote === 'no') {
+    return resumeFromCancelledSurrender(state, nowMs);
+  }
+
+  const nextVotes: Record<number, SurrenderVoteChoice> = {
+    ...activeVote.votes,
+    [seatIndex]: 'yes',
+  };
+  const allYes = Object.values(nextVotes).every((v) => v === 'yes');
+  if (!allYes) {
+    return {
+      ...state,
+      surrenderState: {
+        ...activeVote,
+        votes: nextVotes,
+      },
+    };
+  }
+
+  return resolveSurrenderWin(state, activeVote.team);
+}
+
+/** Cancels an expired surrender vote when the 15s timer ends and resumes the round. */
+export function applySurrenderTimeout(
+  state: PureMatchState,
+  options: SurrenderVoteOptions = {},
+): PureMatchState {
+  const activeVote = state.surrenderState;
+  if (!activeVote || !activeVote.paused) {
+    throw new Error('No surrender vote is currently open.');
+  }
+  const nowMs = options.nowMs ?? Date.now();
+  if (nowMs < activeVote.deadlineAt) {
+    throw new Error('Surrender vote timer has not expired yet.');
+  }
+  return resumeFromCancelledSurrender(state, nowMs);
 }

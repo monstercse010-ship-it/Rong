@@ -2740,3 +2740,203 @@ describe('Broadcast and Targeted Seat Emoji Reactions UI', () => {
     }
   });
 });
+
+describe('Team Surrender UI (Dialog, Paused Vote Panel, and Disabled Controls)', () => {
+  it('hides Surrender button from the bidding team and shows it to the non-bidding team (opening "Surrender this round?" dialog with Yes/No)', () => {
+    const onStartSurrender = vi.fn();
+    const { rerender } = render(
+      <TableScreen
+        room={makeBaseRoom({
+          mode: 6,
+          phase: 'playing',
+          roundNumber: 1,
+          mySeatIndex: 0, // Seat 0 = Warbringers (the bidding team)
+          highestBid: 5,
+          highestBidderSeatIndex: 0,
+          trumpSuit: 'spade',
+        })}
+        dealConfig={{ enabled: false }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onStartSurrender={onStartSurrender}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    // Bidding team must NOT see the Surrender button
+    expect(screen.queryByTestId('surrender-btn')).toBeNull();
+
+    // Non-bidding team (Seat 3 = Nadia, Howlers human) DOES see Surrender button and opens dialog
+    rerender(
+      <TableScreen
+        room={makeBaseRoom({
+          mode: 6,
+          phase: 'playing',
+          roundNumber: 1,
+          mySeatIndex: 3, // Seat 3 = Nadia, Howlers (non-bidding team human)
+          highestBid: 5,
+          highestBidderSeatIndex: 0,
+          trumpSuit: 'spade',
+        })}
+        dealConfig={{ enabled: false }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onStartSurrender={onStartSurrender}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    const surrenderBtn = screen.getByTestId('surrender-btn');
+    expect(surrenderBtn).toBeVisible();
+    expect(surrenderBtn).toBeEnabled();
+
+    fireEvent.click(surrenderBtn);
+    const dlg = screen.getByTestId('surrender-confirm-dialog');
+    expect(within(dlg).getByText('Surrender this round?')).toBeInTheDocument();
+
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Yes' }));
+    expect(onStartSurrender).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows "Match paused: surrender vote" with 15s countdown, member vote states (starter Yes at once), Yes/No only to pending humans on surrendering team, and disables hand, bid controls, and emoji button while paused', () => {
+    vi.useFakeTimers();
+    try {
+      const now = 1_000_000;
+      vi.setSystemTime(now);
+      const onCastVote = vi.fn();
+      const onPlaceBid = vi.fn();
+      const onPlayCard = vi.fn();
+
+      // Seat 2 (human starter, Warbringers) started surrender -> Seat 2 is 'yes' immediately, Seat 0 is 'pending' human, Seat 4 is 'yes' bot
+      const seatsWithTwoHumansOnTeam0 = makeLobbySeats().map((s) =>
+        s.seatIndex === 2
+          ? { ...s, kind: 'human' as const, status: 'joined' as const, name: 'War2' }
+          : s,
+      );
+      const pausedBiddingRoom = makeBaseRoom({
+        mode: 6,
+        phase: 'bidding',
+        roundNumber: 1,
+        seats: seatsWithTwoHumansOnTeam0,
+        mySeatIndex: 0, // Pending human on surrendering team (Warbringers)
+        myHand: [
+          { id: 'spade-A', kind: 'standard', suit: 'spade', rank: 'A' },
+          { id: 'heart-9', kind: 'standard', suit: 'heart', rank: '9' },
+        ],
+        highestBid: 5,
+        highestBidderSeatIndex: 3, // Howlers bid -> Warbringers surrendering
+        paused: true,
+        surrenderState: {
+          team: 0,
+          votes: { 0: 'pending', 2: 'yes', 4: 'yes' },
+          startedAt: now,
+          deadlineAt: now + 15_000,
+          paused: true,
+          initiatorSeatIndex: 2,
+        },
+      });
+
+      const { rerender } = render(
+        <TableScreen
+          room={pausedBiddingRoom}
+          dealConfig={{ enabled: false }}
+          onPlaceBid={onPlaceBid}
+          onSelectTrump={vi.fn()}
+          onPlayCard={onPlayCard}
+          onCastSurrenderVote={onCastVote}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+
+      // Paused banner, 15s countdown, and member vote statuses (starter shows Yes at once)
+      const panel = screen.getByTestId('surrender-vote-panel');
+      expect(within(panel).getByText('Match paused: surrender vote')).toBeInTheDocument();
+      expect(screen.getByTestId('surrender-countdown')).toHaveTextContent('15s');
+      expect(screen.getByTestId('surrender-vote-seat-1')).toHaveTextContent('Waiting');
+      expect(screen.getByTestId('surrender-vote-seat-3')).toHaveTextContent('Yes');
+      expect(screen.getByTestId('surrender-vote-seat-5')).toHaveTextContent('Yes');
+
+      // Pending human on surrendering team sees Yes & No vote buttons
+      const yesBtn = screen.getByTestId('surrender-vote-yes');
+      const noBtn = screen.getByTestId('surrender-vote-no');
+      expect(yesBtn).toBeInTheDocument();
+      expect(noBtn).toBeInTheDocument();
+      fireEvent.click(yesBtn);
+      expect(onCastVote).toHaveBeenCalledWith('yes');
+
+      // Bid controls (5..9, Bid, Pass) and emoji button are ALL disabled while paused
+      for (const bidVal of ['5', '6', '7', '8', '9']) {
+        expect(screen.getByRole('button', { name: bidVal })).toBeDisabled();
+      }
+      expect(screen.getByRole('button', { name: /^Bid/i })).toBeDisabled();
+      expect(screen.getByRole('button', { name: 'Pass' })).toBeDisabled();
+      expect(screen.getByTestId('emoji-trigger-btn')).toBeDisabled();
+
+      // Starter (Seat 2, already 'yes', NOT 'pending') does NOT see Yes/No vote buttons
+      rerender(
+        <TableScreen
+          room={{
+            ...pausedBiddingRoom,
+            mySeatIndex: 2,
+          }}
+          dealConfig={{ enabled: false }}
+          onPlaceBid={onPlaceBid}
+          onSelectTrump={vi.fn()}
+          onPlayCard={onPlayCard}
+          onCastSurrenderVote={onCastVote}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+      expect(screen.getByTestId('surrender-vote-panel')).toBeInTheDocument();
+      expect(screen.queryByTestId('surrender-vote-yes')).toBeNull();
+      expect(screen.queryByTestId('surrender-vote-no')).toBeNull();
+
+      // Opposing team viewer (Seat 1 = Howlers) does NOT see Yes/No vote buttons and hand cards + emoji remain disabled
+      rerender(
+        <TableScreen
+          room={{
+            ...pausedBiddingRoom,
+            phase: 'playing',
+            mySeatIndex: 1, // Opposing team (Howlers)
+            currentTurnSeatIndex: 1,
+            trumpSuit: 'spade',
+            legalCardIds: [],
+          }}
+          dealConfig={{ enabled: false }}
+          onPlaceBid={onPlaceBid}
+          onSelectTrump={vi.fn()}
+          onPlayCard={onPlayCard}
+          onCastSurrenderVote={onCastVote}
+          onOpenLeaderboard={vi.fn()}
+          onOpenRules={vi.fn()}
+          onLeaveRoom={vi.fn()}
+        />,
+      );
+
+      expect(screen.getByTestId('surrender-vote-panel')).toBeInTheDocument();
+      expect(screen.queryByTestId('surrender-vote-yes')).toBeNull();
+      expect(screen.queryByTestId('surrender-vote-no')).toBeNull();
+      const handRegion = screen.getByRole('region', { name: 'Your hand' });
+      const handCards = within(handRegion).getAllByRole('button', {
+        name: /of |Joker/i,
+      });
+      expect(handCards.length).toBeGreaterThan(0);
+      for (const cardBtn of handCards) {
+        expect(cardBtn).toBeDisabled();
+      }
+      expect(screen.getByTestId('emoji-trigger-btn')).toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

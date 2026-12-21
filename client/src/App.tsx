@@ -39,6 +39,8 @@ export function App() {
     selectTrump,
     playCard,
     skipRound,
+    startSurrender,
+    castSurrenderVote,
     sendEmoji,
     decideNumberOnly,
     nextRound,
@@ -273,6 +275,8 @@ export function App() {
           onSelectTrump={selectTrump}
           onPlayCard={playCard}
           onSkipRound={skipRound}
+          onStartSurrender={startSurrender}
+          onCastSurrenderVote={castSurrenderVote}
           onNumberOnlyDecision={decideNumberOnly}
           onOpenLeaderboard={() => setLeaderboardOpen(true)}
           onOpenRules={() => setRulesOpen(true)}

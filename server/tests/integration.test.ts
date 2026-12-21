@@ -105,7 +105,11 @@ describe('WebSocket end-to-end integration tests', () => {
     }
   });
 
-  async function startTestServer(botDelayMs = 10, trickPauseMs = 10) {
+  async function startTestServer(
+    botDelayMs = 10,
+    trickPauseMs = 10,
+    dealHandsFn?: (mode: 4 | 6) => import('@rong/shared').Card[][],
+  ) {
     const server = http.createServer();
     const mgr = new RoomManager({
       botDelayMs,
@@ -114,6 +118,7 @@ describe('WebSocket end-to-end integration tests', () => {
       bidHoldMs: 50,
       botBidFirstDelayMs: 20,
       numberOnlyDecisionMs: 40,
+      dealHandsFn,
     });
     const wss = new WebSocketServer({ server, path: '/ws' });
     wss.on('connection', (ws) => {
@@ -319,5 +324,135 @@ describe('WebSocket end-to-end integration tests', () => {
     you.ws.close();
     playerC.ws.close();
     playerA.ws.close();
+  });
+
+  it('plays a 6-seat round with three humans on Howlers and bots on Warbringers, Warbringers bid 5, Howlers surrender with all Yes -> Warbringers +5', async () => {
+    const fixed6Hands = (): import('@rong/shared').Card[][] => {
+      const suits = ['spade', 'heart', 'diamond', 'club'] as const;
+      return Array.from({ length: 6 }, (_, idx) => [
+        { id: `${suits[idx % 4]}-J-f${idx}`, kind: 'standard' as const, suit: suits[idx % 4], rank: 'J' as const },
+        ...(['2', '3', '4', '5', '6', '7', '8', '9'] as const).map((rank, j) => ({
+          id: `${suits[(idx + j) % 4]}-${rank}-i${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank,
+        })),
+      ]);
+    };
+
+    const { wsUrl } = await startTestServer(10, 10, fixed6Hands);
+    const p0 = await connectTestClient(wsUrl);
+    const h1 = await connectTestClient(wsUrl);
+    const h3 = await connectTestClient(wsUrl);
+    const h5 = await connectTestClient(wsUrl);
+
+    p0.send({ type: 'create_room', playerName: 'HostA', mode: 6 });
+    const created = await p0.waitForState((s) => s.phase === 'lobby');
+    const code = created.roomCode;
+
+    // Seat 1, 3, 5 = Howlers (all 3 humans); Seats 0, 2, 4 = Warbringers (HostA + 2 bots)
+    h1.send({ type: 'join_room', roomCode: code, playerName: 'Howler1' });
+    await p0.waitForState((s) => s.seats[1].name === 'Howler1');
+    p0.send({ type: 'set_seat', seatIndex: 2, kind: 'bot', botDifficulty: 'easy' });
+    await p0.waitForState((s) => s.seats[2].kind === 'bot');
+    h3.send({ type: 'join_room', roomCode: code, playerName: 'Howler3' });
+    await p0.waitForState((s) => s.seats[3].name === 'Howler3');
+    p0.send({ type: 'set_seat', seatIndex: 4, kind: 'bot', botDifficulty: 'easy' });
+    await p0.waitForState((s) => s.seats[4].kind === 'bot');
+    h5.send({ type: 'join_room', roomCode: code, playerName: 'Howler5' });
+    await p0.waitForState((s) => s.seats[5].name === 'Howler5');
+
+    p0.send({ type: 'start_match' });
+
+    const allClients = [p0, h1, h3, h5];
+    await p0.waitForState((s) => s.phase === 'bidding');
+    p0.send({ type: 'place_bid', bid: 5 });
+    h1.send({ type: 'place_bid', bid: 'skip' });
+    h3.send({ type: 'place_bid', bid: 'skip' });
+    h5.send({ type: 'place_bid', bid: 'skip' });
+
+    const afterBid = await p0.waitForState(
+      (s) => s.phase === 'trump_selection' || s.phase === 'playing',
+    );
+    if (afterBid.phase === 'trump_selection' && afterBid.highestBidderSeatIndex === 0) {
+      p0.send({ type: 'select_trump', suit: 'spade' });
+    }
+
+    const playing = await p0.waitForState((s) => s.phase === 'playing');
+    expect(playing.highestBid).toBe(5);
+    expect(playing.highestBidderSeatIndex! % 2).toBe(0); // Warbringers
+
+    // Howlers open surrender (Seat 1 starter is Yes) and Seats 3 & 5 vote Yes -> Warbringers +5, Howlers 0
+    h1.send({ type: 'start_surrender' });
+    const pausedState = await h1.waitForState((s) => Boolean(s.paused));
+    expect(pausedState.surrenderState?.votes).toEqual({
+      1: 'yes',
+      3: 'pending',
+      5: 'pending',
+    });
+    h3.send({ type: 'cast_surrender_vote', vote: 'yes' });
+    h5.send({ type: 'cast_surrender_vote', vote: 'yes' });
+
+    const result = await p0.waitForState((s) => s.phase === 'round_result');
+    expect(result.teamScores).toEqual([5, 0]);
+    expect(result.lastRoundSummary?.scoreDeltas).toEqual([5, 0]);
+    expect(result.lastRoundSummary?.surrenderLabel).toBe('Surrendered by Howlers');
+
+    for (const c of allClients) c.ws.close();
+  });
+
+  it('plays a 4-player round where one team bids 5 and the non-bidding team starts surrender and its 2nd human votes Yes -> bidding team gets +bid', async () => {
+    const fixed4Hands = (): import('@rong/shared').Card[][] => {
+      const suits = ['spade', 'heart', 'diamond', 'club'] as const;
+      return Array.from({ length: 4 }, (_, idx) => [
+        { id: `${suits[idx % 4]}-J-f4-${idx}`, kind: 'standard' as const, suit: suits[idx % 4], rank: 'J' as const },
+        ...(['2', '3', '4', '5', '6', '7', '8', '9', '10', '3', '4', '5'] as const).map((rank, j) => ({
+          id: `${suits[(idx + j) % 4]}-${rank}-i4-${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank,
+        })),
+      ]);
+    };
+
+    const { wsUrl } = await startTestServer(10, 10, fixed4Hands);
+    const p0 = await connectTestClient(wsUrl);
+    const h1 = await connectTestClient(wsUrl);
+    const p2 = await connectTestClient(wsUrl);
+    const h3 = await connectTestClient(wsUrl);
+
+    p0.send({ type: 'create_room', playerName: 'W0', mode: 4 });
+    const created = await p0.waitForState((s) => s.phase === 'lobby');
+    const code = created.roomCode;
+
+    h1.send({ type: 'join_room', roomCode: code, playerName: 'H1' });
+    p2.send({ type: 'join_room', roomCode: code, playerName: 'W2' });
+    h3.send({ type: 'join_room', roomCode: code, playerName: 'H3' });
+    await p0.waitForState((s) => s.seats.every((seat) => seat.kind === 'human'));
+
+    p0.send({ type: 'start_match' });
+    await p0.waitForState((s) => s.phase === 'bidding');
+
+    p0.send({ type: 'place_bid', bid: 5 });
+    h1.send({ type: 'place_bid', bid: 'skip' });
+    p2.send({ type: 'place_bid', bid: 'skip' });
+    h3.send({ type: 'place_bid', bid: 'skip' });
+
+    await p0.waitForState((s) => s.phase === 'trump_selection');
+    p0.send({ type: 'select_trump', suit: 'heart' });
+    await p0.waitForState((s) => s.phase === 'playing');
+
+    // Non-bidding team (Howlers: h1, h3) starts surrender -> h1 is Yes, h3 is pending
+    h1.send({ type: 'start_surrender' });
+    const paused = await h3.waitForState((s) => Boolean(s.paused));
+    expect(paused.surrenderState?.votes).toEqual({ 1: 'yes', 3: 'pending' });
+
+    // Second human on Howlers votes Yes -> Warbringers get +5
+    h3.send({ type: 'cast_surrender_vote', vote: 'yes' });
+    const roundRes = await p0.waitForState((s) => s.phase === 'round_result');
+    expect(roundRes.teamScores).toEqual([5, 0]);
+    expect(roundRes.lastRoundSummary?.surrenderLabel).toBe('Surrendered by Howlers');
+
+    for (const c of [p0, h1, p2, h3]) c.ws.close();
   });
 });

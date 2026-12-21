@@ -1152,4 +1152,146 @@ describe('Server RoomManager unit tests', () => {
     vi.advanceTimersByTime(1_000);
     expect(host.lastState()!.bidHistory.length).toBeGreaterThan(0);
   });
+
+  it('surrender vote: rejects bidding team start, non-bidding team starter is Yes + remaining humans Yes end round, rejects paused intents, and resumes timers after 15s timeout', () => {
+    const fixed6Hands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return Array.from({ length: 6 }, (_, idx) =>
+        (['2', '3', '4', '5', '6', '7', '8', '9', 'A'] as const).map((rank, j) => ({
+          id: `${suits[(idx + j) % 4]}-${rank}-s${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank,
+        })),
+      );
+    };
+
+    const mgr = new RoomManager({ dealHandsFn: fixed6Hands });
+    const players = Array.from({ length: 6 }, () => createMockWs());
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 });
+    const code = players[0].lastState()!.roomCode;
+    for (let i = 1; i < 6; i += 1) {
+      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}` });
+    }
+    mgr.handleMessage(players[0].ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, players);
+
+    // P0 (Warbringers) bids 5, everyone else skips -> trump_selection -> playing
+    mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
+    for (let i = 1; i < 6; i += 1) {
+      mgr.handleMessage(players[i].ws, { type: 'place_bid', bid: 'skip' });
+    }
+    mgr.handleMessage(players[0].ws, { type: 'select_trump', suit: 'spade' });
+    expect(players[0].lastState()!.phase).toBe('playing');
+
+    // Advance 4_000 ms into P0's 10s play timer (6_000 ms left)
+    vi.advanceTimersByTime(4_000);
+
+    // Bidding team (Warbringers, seat 0 or 2) CANNOT start a surrender
+    mgr.handleMessage(players[0].ws, { type: 'start_surrender' });
+    expect(players[0].errors().at(-1)).toBe(
+      'Your team made the bid and cannot surrender',
+    );
+    expect(players[0].lastState()!.paused).toBe(false);
+
+    // Non-bidding team (Seat 1, Howlers) opens surrender vote -> starter is automatically Yes
+    mgr.handleMessage(players[1].ws, { type: 'start_surrender' });
+    const pausedView = players[0].lastState()!;
+    expect(pausedView.paused).toBe(true);
+    expect(pausedView.surrenderState?.team).toBe(1);
+    expect(pausedView.surrenderState?.votes).toEqual({
+      1: 'yes',
+      3: 'pending',
+      5: 'pending',
+    });
+    expect(pausedView.legalCardIds).toEqual([]);
+
+    // Game intents (play, bid, skip, emoji) are rejected during pause with "Surrender vote in progress"
+    mgr.handleMessage(players[0].ws, {
+      type: 'play_card',
+      cardId: players[0].lastState()!.myHand[0].id,
+    });
+    expect(players[0].errors().at(-1)).toBe('Surrender vote in progress');
+
+    mgr.handleMessage(players[0].ws, {
+      type: 'send_emoji',
+      kind: 'broadcast',
+      emoji: '👍',
+    });
+    expect(players[0].errors().at(-1)).toBe('Surrender vote in progress');
+
+    // Opposing team member (Seat 0, Warbringers) cannot vote
+    mgr.handleMessage(players[0].ws, { type: 'cast_surrender_vote', vote: 'yes' });
+    expect(players[0].errors().at(-1)).toMatch(/only members of the surrendering team/i);
+
+    // Starter (Seat 1, already Yes) cannot vote again
+    mgr.handleMessage(players[1].ws, { type: 'cast_surrender_vote', vote: 'yes' });
+    expect(players[1].errors().at(-1)).toMatch(/only pending human/i);
+
+    // Advance 15_000 ms without remaining Yes votes -> surrender times out and timers resume where they stopped (~6_000 ms left)
+    vi.advanceTimersByTime(15_050);
+    const resumed = players[0].lastState()!;
+    expect(resumed.paused).toBe(false);
+    expect(resumed.surrenderState).toBeNull();
+    expect(resumed.phase).toBe('playing');
+    expect(resumed.currentTurnSeatIndex).toBe(0);
+    expect(resumed.currentTrick).toHaveLength(0);
+
+    // Verify P0's resumed turn timer still has ~6_000 ms remaining (hasn't expired after 5s, expires after 6.1s)
+    vi.advanceTimersByTime(5_000);
+    expect(players[0].lastState()!.currentTrick).toHaveLength(0);
+    vi.advanceTimersByTime(1_100);
+    expect(players[0].lastState()!.currentTrick).toHaveLength(1);
+
+    // Now Howlers (Seat 1 starts = Yes, Seats 3 & 5 vote Yes) -> Warbringers +5, Howlers 0
+    mgr.handleMessage(players[1].ws, { type: 'start_surrender' });
+    expect(players[1].lastState()!.paused).toBe(true);
+    mgr.handleMessage(players[3].ws, { type: 'cast_surrender_vote', vote: 'yes' });
+    expect(players[1].lastState()!.paused).toBe(true);
+    mgr.handleMessage(players[5].ws, { type: 'cast_surrender_vote', vote: 'yes' });
+
+    const done = players[0].lastState()!;
+    expect(done.phase).toBe('round_result');
+    expect(done.paused).toBe(false);
+    expect(done.teamScores).toEqual([5, 0]);
+    expect(done.lastRoundSummary?.surrenderLabel).toBe('Surrendered by Howlers');
+    expect(done.lastRoundSummary?.scoreDeltas).toEqual([5, 0]);
+  });
+
+  it('rejects bid and pass intents during surrender pause in bidding phase', () => {
+    const fixed6Hands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return Array.from({ length: 6 }, (_, idx) =>
+        (['2', '3', '4', '5', '6', '7', '8', '9', 'A'] as const).map((rank, j) => ({
+          id: `${suits[(idx + j) % 4]}-${rank}-b${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank,
+        })),
+      );
+    };
+    const mgr = new RoomManager({ dealHandsFn: fixed6Hands });
+    const players = Array.from({ length: 6 }, () => createMockWs());
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 });
+    const code = players[0].lastState()!.roomCode;
+    for (let i = 1; i < 6; i += 1) {
+      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}` });
+    }
+    mgr.handleMessage(players[0].ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, players);
+
+    // Must have a bid before surrender can start
+    mgr.handleMessage(players[1].ws, { type: 'start_surrender' });
+    expect(players[1].errors().at(-1)).toMatch(/before a bid/i);
+
+    mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
+    mgr.handleMessage(players[1].ws, { type: 'start_surrender' });
+    expect(players[0].lastState()!.paused).toBe(true);
+
+    mgr.handleMessage(players[2].ws, { type: 'place_bid', bid: 6 });
+    expect(players[2].errors().at(-1)).toBe('Surrender vote in progress');
+
+    mgr.handleMessage(players[2].ws, { type: 'place_bid', bid: 'skip' });
+    expect(players[2].errors().at(-1)).toBe('Surrender vote in progress');
+  });
 });
