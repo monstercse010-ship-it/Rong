@@ -245,7 +245,7 @@ export function RoundResultDialog({
                       : summary.scoreDeltas[teamIdx]}
                   </td>
                   <td>
-                    <strong>{summary.teamTotalsAfter[teamIdx]}</strong> / 21
+                    <strong>{summary.teamTotalsAfter[teamIdx]}</strong> / 26
                   </td>
                 </tr>
               ))}
@@ -394,8 +394,8 @@ export function LeaderboardDialog({
       {tab === 'match' && room ? (
         <>
           <p style={{ margin: '0 0 0.75rem', color: 'var(--text-muted)' }}>
-            First team to <strong>+21</strong> wins (or opponent drops to{' '}
-            <strong>-21</strong>).
+            First team to <strong>+26</strong> wins (or opponent drops to{' '}
+            <strong>-26</strong>).
           </p>
 
           <div className="teams-grid" style={{ marginBlock: '0.5rem 1rem' }}>
@@ -547,8 +547,8 @@ export function RulesDialog({ open, onClose }: RulesDialogProps) {
         <li>
           <strong>Scoring:</strong> Bidding team earns <strong>+bid</strong> if
           they meet/exceed the bid, or <strong>-bid</strong> if they miss. First
-          team to <strong>+21</strong> wins (or opponent reaches{' '}
-          <strong>-21</strong>).
+          team to <strong>+26</strong> wins (or opponent reaches{' '}
+          <strong>-26</strong>).
         </li>
       </ul>
     </dialog>

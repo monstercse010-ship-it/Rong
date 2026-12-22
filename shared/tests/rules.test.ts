@@ -380,12 +380,12 @@ describe('Bidding, Dak Purno scoring, and match win conditions', () => {
     expect(failed).toEqual({ bidMet: false, scoreDeltas: [-5, 0] });
   });
 
-  it('ends match at +21 win or -21 loss', () => {
-    expect(checkMatchWinner([20, 14])).toBeNull();
-    expect(checkMatchWinner([21, 5])).toBe(0);
-    expect(checkMatchWinner([5, -21])).toBe(0);
-    expect(checkMatchWinner([-21, 0])).toBe(1);
-    expect(checkMatchWinner([10, 23])).toBe(1);
+  it('ends match at +26 win or -26 loss', () => {
+    expect(checkMatchWinner([21, 14])).toBeNull();
+    expect(checkMatchWinner([26, 5])).toBe(0);
+    expect(checkMatchWinner([5, -26])).toBe(0);
+    expect(checkMatchWinner([-26, 0])).toBe(1);
+    expect(checkMatchWinner([10, 28])).toBe(1);
   });
 });
 

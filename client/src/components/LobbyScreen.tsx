@@ -455,7 +455,7 @@ export function LobbyScreen({
                 Rong — Trick-Taking Card Game
               </h1>
               <p className="lobby-subtitle">
-                Bidding (5–9), Trump Selection, Joker Rules &amp; +21 / -21 Match
+                Bidding (5–9), Trump Selection, Joker Rules &amp; +26 / -26 Match
               </p>
             </div>
           </div>

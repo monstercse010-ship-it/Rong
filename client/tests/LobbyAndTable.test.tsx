@@ -346,7 +346,7 @@ describe('TableScreen UI', () => {
       />,
     );
 
-    expect(screen.getByTestId('score-capsule')).toHaveTextContent('Warbringers 12 to 21 Howlers -5');
+    expect(screen.getByTestId('score-capsule')).toHaveTextContent('Warbringers 12 to 26 Howlers -5');
     expect(screen.getByTestId('center-trick-count')).toHaveTextContent('3 - 2');
     expect(screen.getByTestId('highest-bid-badge')).toHaveTextContent('Bid 5');
     expect(screen.getByTestId('trump-indicator')).toHaveTextContent('♠');
@@ -401,10 +401,10 @@ describe('Round and Match Result Dialogs', () => {
     expect(dialog).toHaveTextContent('Round 2 Result');
     expect(dialog).toHaveTextContent('Bid Met (+Bid)');
     expect(dialog).toHaveTextContent('+6');
-    expect(dialog).toHaveTextContent('11 / 21');
+    expect(dialog).toHaveTextContent('11 / 26');
   });
 
-  it('shows match result at +21 and at -21 with correct winner and Play again button', () => {
+  it('shows match result at +26 and at -26 with correct winner and Play again button', () => {
     const onPlayAgain = vi.fn();
     const roomPlus21 = makeBaseRoom({ phase: 'match_over', matchWinnerTeam: 0 });
     const { rerender } = render(
@@ -427,7 +427,7 @@ describe('Round and Match Result Dialogs', () => {
           teamTricks: [7, 2],
           bidMet: true,
           scoreDeltas: [6, 0],
-          teamTotalsAfter: [21, 5],
+          teamTotalsAfter: [26, 5],
           lastTrickVoided: false,
         }}
       />,
@@ -437,7 +437,7 @@ describe('Round and Match Result Dialogs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Play again' }));
     expect(onPlayAgain).toHaveBeenCalledTimes(1);
 
-    // -21 case: Warbringers drops to -21 -> Howlers wins
+    // -26 case: Warbringers drops to -26 -> Howlers wins
     rerender(
       <RoundResultDialog
         open
@@ -458,7 +458,7 @@ describe('Round and Match Result Dialogs', () => {
           teamTricks: [4, 5],
           bidMet: false,
           scoreDeltas: [-7, 0],
-          teamTotalsAfter: [-21, 10],
+          teamTotalsAfter: [-26, 10],
           lastTrickVoided: false,
         }}
       />,
@@ -568,7 +568,7 @@ describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () =>
     });
   });
 
-  it('renders 6 clockwise seats (1,3,5 green and 2,4,6 orange), active turn ring, bidder badge, played cards facing owner seats with last-card highlight, tap-a-card play, and 21 score target without poker terms', () => {
+  it('renders 6 clockwise seats (1,3,5 green and 2,4,6 orange), active turn ring, bidder badge, played cards facing owner seats with last-card highlight, tap-a-card play, and 26 score target without poker terms', () => {
     mockMobileMatchMedia(390);
     const onPlayCard = vi.fn();
 
@@ -718,9 +718,9 @@ describe('Mobile TableScreen Layout (<=768px or coarse pointer <=1024px)', () =>
     expect(within(screen.getByTestId('table-seat-3')).getByTestId('bidder-badge-3')).toHaveTextContent('Bid 6');
     expect(within(activeSeat).queryByTestId('bidder-badge-1')).toBeNull();
 
-    // Top bar shows score target 21 ("Warbringers 6 to 21 Howlers 0")
-    expect(screen.getByTestId('score-capsule')).toHaveTextContent('Warbringers 6 to 21 Howlers 0');
-    expect(screen.getByTestId('score-target')).toHaveTextContent('to 21');
+    // Top bar shows score target 26 ("Warbringers 6 to 26 Howlers 0")
+    expect(screen.getByTestId('score-capsule')).toHaveTextContent('Warbringers 6 to 26 Howlers 0');
+    expect(screen.getByTestId('score-target')).toHaveTextContent('to 26');
 
     // Center circle shows trump symbol, Bid 6, and trick count 2 - 1
     const centerCircle = screen.getByTestId('table-center-circle');

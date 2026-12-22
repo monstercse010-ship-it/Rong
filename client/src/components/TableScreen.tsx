@@ -1285,7 +1285,7 @@ export function TableScreen({
             {getTeamName(0)} <strong>{room.teamScores[0]}</strong>
           </span>{' '}
           <span className="score-target" data-testid="score-target">
-            to 21
+            to 26
           </span>{' '}
           <span
             className="score-side team-1"

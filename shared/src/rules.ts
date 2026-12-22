@@ -26,8 +26,8 @@ export const SURRENDER_VOTE_MS = 15_000;
 export const NUMBER_ONLY_DECISION_MS = 10_000;
 /** [ASSUMED] Maximum number-only hand redeals per round before continuing normally. */
 export const NUMBER_ONLY_REDEAL_LIMIT = 5;
-export const TARGET_WIN_SCORE = 21;
-export const TARGET_LOSS_SCORE = -21;
+export const TARGET_WIN_SCORE = 26;
+export const TARGET_LOSS_SCORE = -26;
 
 const NUMBER_CARD_RANKS = new Set<string>([
   '2',
