@@ -71,6 +71,7 @@ interface ObserverSlot {
 interface RoomInternal {
   roomCode: string;
   roomName: string;
+  accessCode: string;
   mode: GameMode;
   phase: GamePhase;
   seats: SeatSlot[];
@@ -184,10 +185,17 @@ export const SURRENDER_VOTE_MS = parseDelayEnv(
 );
 export const TRICK_PAUSE_MS = parseDelayEnv(process.env.TRICK_PAUSE_MS, 2500);
 const DEFAULT_REDEAL_PAUSE_MS = 1400;
+const JOIN_RATE_LIMIT_MAX_ATTEMPTS = 5;
+const JOIN_RATE_LIMIT_WINDOW_MS = 5 * 60 * 1000;
+const JOIN_RATE_LIMIT_BLOCK_MS = 5 * 60 * 1000;
 
 export class RoomManager {
   private rooms = new Map<string, RoomInternal>();
   private sessions = new Map<WebSocket, SocketSession>();
+  private joinRateLimits = new Map<
+    WebSocket,
+    { failures: number[]; blockedUntilMs: number }
+  >();
   private onMatchComplete?: (match: CompletedMatchInput) => void | Promise<void>;
   private botDelayMs: number;
   private botBidDelayMs: number;
@@ -259,7 +267,14 @@ export class RoomManager {
   handleMessage(ws: WebSocket, msg: ClientMessage): void {
     switch (msg.type) {
       case 'create_room':
-        this.createRoom(ws, msg.playerName, msg.mode, msg.roomName, msg.avatar);
+        this.createRoom(
+          ws,
+          msg.playerName,
+          msg.mode,
+          msg.roomName,
+          msg.avatar,
+          msg.accessCode,
+        );
         break;
       case 'join_room':
         this.joinRoom(
@@ -268,6 +283,7 @@ export class RoomManager {
           msg.playerName,
           msg.reconnectToken,
           msg.avatar,
+          msg.accessCode,
         );
         break;
       case 'set_avatar':
@@ -287,6 +303,9 @@ export class RoomManager {
         break;
       case 'claim_seat':
         this.claimSeat(ws, msg.seatIndex);
+        break;
+      case 'give_seat_to_observer':
+        this.handleGiveSeatToObserver(ws, msg.observerIndex);
         break;
       case 'start_match':
         this.startMatch(ws);
@@ -333,7 +352,17 @@ export class RoomManager {
     mode: GameMode,
     rawRoomName?: string,
     rawAvatar?: string,
+    rawAccessCode?: string,
   ): void {
+    const accessCode = (rawAccessCode ?? '').trim();
+    if (!/^[A-Za-z0-9]{4,6}$/.test(accessCode)) {
+      this.sendError(
+        ws,
+        'Access code must be 4 to 6 letters or digits.',
+      );
+      return;
+    }
+
     this.leaveRoom(ws);
 
     const playerName = this.sanitizeName(rawName, 'Host');
@@ -370,6 +399,7 @@ export class RoomManager {
     const room: RoomInternal = {
       roomCode,
       roomName,
+      accessCode,
       mode: validMode,
       phase: 'lobby',
       seats,
@@ -417,13 +447,38 @@ export class RoomManager {
     rawName: string,
     reconnectToken?: string,
     rawAvatar?: string,
+    rawAccessCode?: string,
   ): void {
-    const roomCode = rawCode.trim().replace(/^#/, '');
-    const room = this.rooms.get(roomCode);
-    if (!room) {
-      this.sendError(ws, `Room #${roomCode || '?'} not found.`);
+    const nowMs = Date.now();
+    const rateEntry = this.joinRateLimits.get(ws);
+    if (rateEntry && rateEntry.blockedUntilMs > nowMs) {
+      this.sendError(ws, 'Too many attempts. Try again in 5 minutes.');
       return;
     }
+
+    const roomCode = rawCode.trim().replace(/^#/, '');
+    const room = this.rooms.get(roomCode);
+    const providedAccessCode = (rawAccessCode ?? '').trim();
+
+    if (!room || room.accessCode !== providedAccessCode) {
+      const entry = rateEntry ?? { failures: [], blockedUntilMs: 0 };
+      entry.failures = entry.failures.filter(
+        (ts) => nowMs - ts < JOIN_RATE_LIMIT_WINDOW_MS,
+      );
+      entry.failures.push(nowMs);
+      if (entry.failures.length >= JOIN_RATE_LIMIT_MAX_ATTEMPTS) {
+        entry.blockedUntilMs = nowMs + JOIN_RATE_LIMIT_BLOCK_MS;
+        entry.failures = [];
+        this.joinRateLimits.set(ws, entry);
+        this.sendError(ws, 'Too many attempts. Try again in 5 minutes.');
+        return;
+      }
+      this.joinRateLimits.set(ws, entry);
+      this.sendError(ws, 'Wrong room code or access code');
+      return;
+    }
+
+    this.joinRateLimits.delete(ws);
 
     if (reconnectToken) {
       const existingSeat = room.seats.find(
@@ -444,16 +499,19 @@ export class RoomManager {
 
     const playerName = this.sanitizeName(rawName, 'Player');
 
-    let targetSeat = room.seats.find((s) => s.kind === 'empty');
-    if (!targetSeat) {
-      targetSeat = room.seats.find((s) => s.kind === 'human' && s.ws === null);
-    }
-    if (!targetSeat && room.phase === 'lobby') {
-      targetSeat = room.seats.find((s) => s.kind === 'bot');
+    let targetSeat: SeatSlot | undefined;
+    if (room.phase === 'lobby') {
+      targetSeat = room.seats.find((s) => s.kind === 'empty');
+      if (!targetSeat) {
+        targetSeat = room.seats.find((s) => s.kind === 'human' && s.ws === null);
+      }
+      if (!targetSeat) {
+        targetSeat = room.seats.find((s) => s.kind === 'bot');
+      }
     }
 
     if (!targetSeat) {
-      // Room is full: join as a read-only observer.
+      // Room is full or match is already in progress: join as a read-only observer.
       this.leaveRoom(ws);
       const token = this.generateToken();
       room.observers.push({
@@ -702,6 +760,93 @@ export class RoomManager {
       }
     }
     room.statusMessage = 'Filled empty seats with bots.';
+    this.broadcastState(room);
+  }
+
+  private handleGiveSeatToObserver(
+    ws: WebSocket,
+    observerIndex?: number,
+  ): void {
+    const ctx = this.requireSession(ws);
+    if (!ctx) return;
+    const { room, session } = ctx;
+
+    if (room.phase !== 'lobby' && room.phase !== 'round_result') {
+      this.sendError(
+        ws,
+        'Seats can only be handed over in the lobby or at the end of a round.',
+      );
+      return;
+    }
+
+    const connectedObservers = room.observers.filter((o) => o.ws !== null);
+    if (connectedObservers.length === 0) {
+      this.sendError(ws, 'No observer is waiting for a seat.');
+      return;
+    }
+
+    const chosenObs =
+      observerIndex !== undefined &&
+      observerIndex >= 0 &&
+      observerIndex < connectedObservers.length
+        ? connectedObservers[observerIndex]
+        : connectedObservers[0];
+
+    const seat = room.seats[session.seatIndex];
+    const oldName = seat.name;
+    const oldToken = seat.reconnectToken ?? this.generateToken();
+    const oldWs = seat.ws;
+
+    // Remove chosen observer from observer list
+    room.observers = room.observers.filter((o) => o !== chosenObs);
+
+    // Move seated player into observer list
+    room.observers.push({
+      name: oldName,
+      reconnectToken: oldToken,
+      ws: oldWs,
+    });
+    if (oldWs) {
+      this.sessions.set(oldWs, {
+        roomCode: room.roomCode,
+        seatIndex: null,
+        isObserver: true,
+        reconnectToken: oldToken,
+      });
+      this.send(oldWs, {
+        type: 'room_joined',
+        roomCode: room.roomCode,
+        reconnectToken: oldToken,
+        seatIndex: null,
+        isObserver: true,
+      });
+    }
+
+    // Move observer into the seat (keeping seat.isHost so room retains host)
+    seat.kind = 'human';
+    seat.botDifficulty = undefined;
+    seat.name = chosenObs.name;
+    seat.avatar = undefined;
+    seat.reconnectToken = chosenObs.reconnectToken;
+    seat.ws = chosenObs.ws;
+
+    if (chosenObs.ws) {
+      this.sessions.set(chosenObs.ws, {
+        roomCode: room.roomCode,
+        seatIndex: seat.seatIndex,
+        isObserver: false,
+        reconnectToken: chosenObs.reconnectToken,
+      });
+      this.send(chosenObs.ws, {
+        type: 'room_joined',
+        roomCode: room.roomCode,
+        reconnectToken: chosenObs.reconnectToken,
+        seatIndex: seat.seatIndex,
+        isObserver: false,
+      });
+    }
+
+    room.statusMessage = `${chosenObs.name} took Seat ${seat.seatIndex + 1}; ${oldName} is now observing.`;
     this.broadcastState(room);
   }
 
@@ -1985,6 +2130,12 @@ export class RoomManager {
       mySeatIndex: viewerSeatIndex,
       isObserver,
       observerCount: room.observers.filter((o) => o.ws !== null).length,
+      accessCode:
+        room.phase === 'lobby' &&
+        viewerSeatIndex === 0 &&
+        room.seats[0]?.isHost
+          ? room.accessCode
+          : undefined,
       myHand,
       legalCardIds,
       currentTurnSeatIndex:

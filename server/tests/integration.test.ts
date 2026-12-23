@@ -153,8 +153,7 @@ describe('WebSocket end-to-end integration tests', () => {
       type: 'create_room',
       playerName: 'Abir',
       roomName: 'Integration Table',
-      mode: 6,
-    });
+      mode: 6, accessCode: 'rong24' });
 
     const lobbyState = await human.waitForState((s) => s.phase === 'lobby');
     expect(lobbyState.roomCode).toMatch(/^\d{4}$/);
@@ -239,16 +238,14 @@ describe('WebSocket end-to-end integration tests', () => {
       type: 'create_room',
       playerName: 'Alice',
       roomName: 'Friends Table',
-      mode: 4,
-    });
+      mode: 4, accessCode: 'rong24' });
     const aliceLobby = await alice.waitForState((s) => s.phase === 'lobby');
     const code = aliceLobby.roomCode;
 
     bob.send({
       type: 'join_room',
       roomCode: code,
-      playerName: 'Bob',
-    });
+      playerName: 'Bob', accessCode: 'rong24' });
 
     const [aliceAfterJoin, bobAfterJoin] = await Promise.all([
       alice.waitForState((s) => s.seats[1].name === 'Bob'),
@@ -281,12 +278,12 @@ describe('WebSocket end-to-end integration tests', () => {
     const playerC = await connectTestClient(wsUrl);
     const playerA = await connectTestClient(wsUrl);
 
-    you.send({ type: 'create_room', playerName: 'You', mode: 4 });
+    you.send({ type: 'create_room', playerName: 'You', mode: 4 , accessCode: 'rong24' });
     const lobby = await you.waitForState((s) => s.phase === 'lobby');
     const code = lobby.roomCode;
 
-    playerC.send({ type: 'join_room', roomCode: code, playerName: 'Player C' });
-    playerA.send({ type: 'join_room', roomCode: code, playerName: 'Player A' });
+    playerC.send({ type: 'join_room', roomCode: code, playerName: 'Player C' , accessCode: 'rong24' });
+    playerA.send({ type: 'join_room', roomCode: code, playerName: 'Player A' , accessCode: 'rong24' });
     await Promise.all([
       you.waitForState((s) => s.seats[1].name === 'Player C' && s.seats[2].name === 'Player A'),
       playerC.waitForState((s) => s.mySeatIndex === 1),
@@ -346,20 +343,20 @@ describe('WebSocket end-to-end integration tests', () => {
     const h3 = await connectTestClient(wsUrl);
     const h5 = await connectTestClient(wsUrl);
 
-    p0.send({ type: 'create_room', playerName: 'HostA', mode: 6 });
+    p0.send({ type: 'create_room', playerName: 'HostA', mode: 6 , accessCode: 'rong24' });
     const created = await p0.waitForState((s) => s.phase === 'lobby');
     const code = created.roomCode;
 
     // Seat 1, 3, 5 = Howlers (all 3 humans); Seats 0, 2, 4 = Warbringers (HostA + 2 bots)
-    h1.send({ type: 'join_room', roomCode: code, playerName: 'Howler1' });
+    h1.send({ type: 'join_room', roomCode: code, playerName: 'Howler1' , accessCode: 'rong24' });
     await p0.waitForState((s) => s.seats[1].name === 'Howler1');
     p0.send({ type: 'set_seat', seatIndex: 2, kind: 'bot', botDifficulty: 'easy' });
     await p0.waitForState((s) => s.seats[2].kind === 'bot');
-    h3.send({ type: 'join_room', roomCode: code, playerName: 'Howler3' });
+    h3.send({ type: 'join_room', roomCode: code, playerName: 'Howler3' , accessCode: 'rong24' });
     await p0.waitForState((s) => s.seats[3].name === 'Howler3');
     p0.send({ type: 'set_seat', seatIndex: 4, kind: 'bot', botDifficulty: 'easy' });
     await p0.waitForState((s) => s.seats[4].kind === 'bot');
-    h5.send({ type: 'join_room', roomCode: code, playerName: 'Howler5' });
+    h5.send({ type: 'join_room', roomCode: code, playerName: 'Howler5' , accessCode: 'rong24' });
     await p0.waitForState((s) => s.seats[5].name === 'Howler5');
 
     p0.send({ type: 'start_match' });
@@ -421,13 +418,13 @@ describe('WebSocket end-to-end integration tests', () => {
     const p2 = await connectTestClient(wsUrl);
     const h3 = await connectTestClient(wsUrl);
 
-    p0.send({ type: 'create_room', playerName: 'W0', mode: 4 });
+    p0.send({ type: 'create_room', playerName: 'W0', mode: 4 , accessCode: 'rong24' });
     const created = await p0.waitForState((s) => s.phase === 'lobby');
     const code = created.roomCode;
 
-    h1.send({ type: 'join_room', roomCode: code, playerName: 'H1' });
-    p2.send({ type: 'join_room', roomCode: code, playerName: 'W2' });
-    h3.send({ type: 'join_room', roomCode: code, playerName: 'H3' });
+    h1.send({ type: 'join_room', roomCode: code, playerName: 'H1' , accessCode: 'rong24' });
+    p2.send({ type: 'join_room', roomCode: code, playerName: 'W2' , accessCode: 'rong24' });
+    h3.send({ type: 'join_room', roomCode: code, playerName: 'H3' , accessCode: 'rong24' });
     await p0.waitForState((s) => s.seats.every((seat) => seat.kind === 'human'));
 
     p0.send({ type: 'start_match' });

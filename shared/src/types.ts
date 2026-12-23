@@ -148,6 +148,7 @@ export interface RoomView {
   mySeatIndex: number | null;
   isObserver?: boolean;
   observerCount?: number;
+  accessCode?: string;
   myHand: Card[];
   legalCardIds: string[];
   currentTurnSeatIndex: number | null;
@@ -190,6 +191,7 @@ export type ClientMessage =
       mode: GameMode;
       localHotseat?: boolean;
       avatar?: string;
+      accessCode?: string;
     }
   | {
       type: 'join_room';
@@ -197,6 +199,7 @@ export type ClientMessage =
       playerName: string;
       reconnectToken?: string;
       avatar?: string;
+      accessCode?: string;
     }
   | {
       type: 'set_avatar';
@@ -226,6 +229,10 @@ export type ClientMessage =
   | {
       type: 'claim_seat';
       seatIndex: number;
+    }
+  | {
+      type: 'give_seat_to_observer';
+      observerIndex?: number;
     }
   | {
       type: 'start_match';

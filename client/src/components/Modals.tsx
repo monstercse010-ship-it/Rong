@@ -100,6 +100,7 @@ interface RoundResultDialogProps {
   isHost: boolean;
   onNextRound: () => void;
   onPlayAgain: () => void;
+  onGiveSeatToObserver?: () => void;
   onLeave: () => void;
 }
 
@@ -112,6 +113,7 @@ export function RoundResultDialog({
   isHost,
   onNextRound,
   onPlayAgain,
+  onGiveSeatToObserver,
   onLeave,
 }: RoundResultDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -266,6 +268,20 @@ export function RoundResultDialog({
         <button type="button" className="btn btn-danger" onClick={onLeave}>
           Leave Room
         </button>
+        {!isMatchOver &&
+          !room?.isObserver &&
+          room?.mySeatIndex !== null &&
+          (room?.observerCount ?? 0) > 0 &&
+          onGiveSeatToObserver && (
+            <button
+              type="button"
+              className="btn btn-secondary"
+              data-testid="give-seat-observer-btn"
+              onClick={onGiveSeatToObserver}
+            >
+              Give seat to observer
+            </button>
+          )}
         {isMatchOver ? (
           isHost ? (
             <button
@@ -281,6 +297,10 @@ export function RoundResultDialog({
               Waiting for host to click Play again...
             </span>
           )
+        ) : room?.isObserver || room?.mySeatIndex === null ? (
+          <span style={{ alignSelf: 'center', color: 'var(--text-muted)' }}>
+            Waiting for players to start next round...
+          </span>
         ) : (
           <button
             type="button"

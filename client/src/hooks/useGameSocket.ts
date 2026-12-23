@@ -218,15 +218,26 @@ export function useGameSocket() {
   }, []);
 
   const createRoom = useCallback(
-    (playerName: string, mode: GameMode, roomName?: string, avatar?: string) => {
-      send({ type: 'create_room', playerName, mode, roomName, avatar });
+    (
+      playerName: string,
+      mode: GameMode,
+      accessCode: string,
+      roomName?: string,
+      avatar?: string,
+    ) => {
+      send({ type: 'create_room', playerName, mode, accessCode, roomName, avatar });
     },
     [send],
   );
 
   const joinRoom = useCallback(
-    (roomCode: string, playerName: string, avatar?: string) => {
-      send({ type: 'join_room', roomCode, playerName, avatar });
+    (
+      roomCode: string,
+      playerName: string,
+      accessCode: string,
+      avatar?: string,
+    ) => {
+      send({ type: 'join_room', roomCode, playerName, accessCode, avatar });
     },
     [send],
   );
@@ -267,6 +278,13 @@ export function useGameSocket() {
   const claimSeat = useCallback(
     (seatIndex: number) => {
       send({ type: 'claim_seat', seatIndex });
+    },
+    [send],
+  );
+
+  const giveSeatToObserver = useCallback(
+    (observerIndex?: number) => {
+      send({ type: 'give_seat_to_observer', observerIndex });
     },
     [send],
   );
@@ -353,6 +371,7 @@ export function useGameSocket() {
     setAvatar,
     fillBots,
     claimSeat,
+    giveSeatToObserver,
     startMatch,
     placeBid,
     selectTrump,

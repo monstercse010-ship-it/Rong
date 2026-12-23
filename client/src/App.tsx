@@ -34,6 +34,7 @@ export function App() {
     setAvatar,
     fillBots,
     claimSeat,
+    giveSeatToObserver,
     startMatch,
     placeBid,
     selectTrump,
@@ -243,8 +244,12 @@ export function App() {
             myAvatar={myAvatar}
             onSelectMyAvatar={handleSelectMyAvatar}
             onSetSeatAvatar={handleSetSeatAvatar}
-            onCreateRoom={(name, m, rName) => createRoom(name, m, rName, myAvatar || undefined)}
-            onJoinRoom={(code, name) => joinRoom(code, name, myAvatar || undefined)}
+            onCreateRoom={(name, m, accessCode, rName) =>
+              createRoom(name, m, accessCode, rName, myAvatar || undefined)
+            }
+            onJoinRoom={(code, name, accessCode) =>
+              joinRoom(code, name, accessCode, myAvatar || undefined)
+            }
             onUpdateMode={updateMode}
             onSetSeat={setSeat}
             onFillBots={fillBots}
@@ -300,6 +305,7 @@ export function App() {
           isHost={Boolean(mySeat?.isHost)}
           onNextRound={nextRound}
           onPlayAgain={playAgain}
+          onGiveSeatToObserver={() => giveSeatToObserver()}
           onLeave={leaveRoom}
         />
       )}

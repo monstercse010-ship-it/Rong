@@ -87,8 +87,7 @@ describe('Server RoomManager unit tests', () => {
       type: 'create_room',
       playerName: 'Arafat',
       roomName: 'Friends Table',
-      mode: 6,
-    });
+      mode: 6, accessCode: 'rong24' });
 
     const joined = host.sent.find((m) => m.type === 'room_joined');
     expect(joined?.type).toBe('room_joined');
@@ -98,15 +97,13 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(lost.ws, {
       type: 'join_room',
       roomCode: '0000',
-      playerName: 'Nobody',
-    });
-    expect(lost.errors().at(-1)).toMatch(/not found/i);
+      playerName: 'Nobody', accessCode: 'rong24' });
+    expect(lost.errors().at(-1)).toBe('Wrong room code or access code');
 
     mgr.handleMessage(friend.ws, {
       type: 'join_room',
       roomCode,
-      playerName: 'Nadia',
-    });
+      playerName: 'Nadia', accessCode: 'rong24' });
     expect(host.lastState()!.seats[1].name).toBe('Nadia');
   });
 
@@ -130,14 +127,12 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(host.ws, {
       type: 'create_room',
       playerName: 'Host',
-      mode: 4,
-    });
+      mode: 4, accessCode: 'rong24' });
     const code = host.lastState()!.roomCode;
     mgr.handleMessage(guest.ws, {
       type: 'join_room',
       roomCode: code,
-      playerName: 'Guest',
-    });
+      playerName: 'Guest', accessCode: 'rong24' });
 
     mgr.handleMessage(guest.ws, {
       type: 'set_seat',
@@ -173,11 +168,11 @@ describe('Server RoomManager unit tests', () => {
     const p2 = createMockWs();
     const p3 = createMockWs();
 
-    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 , accessCode: 'rong24' });
     const code = p0.lastState()!.roomCode;
-    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
-    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
-    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' , accessCode: 'rong24' });
+    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' , accessCode: 'rong24' });
+    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' , accessCode: 'rong24' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
     skipAnyNumberOnly(mgr, [p0, p1, p2, p3]);
 
@@ -240,11 +235,11 @@ describe('Server RoomManager unit tests', () => {
     const p2 = createMockWs();
     const p3 = createMockWs();
 
-    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 , accessCode: 'rong24' });
     const code = p0.lastState()!.roomCode;
-    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
-    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
-    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' , accessCode: 'rong24' });
+    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' , accessCode: 'rong24' });
+    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' , accessCode: 'rong24' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
     skipAnyNumberOnly(mgr, [p0, p1, p2, p3]);
 
@@ -287,11 +282,11 @@ describe('Server RoomManager unit tests', () => {
     const p2 = createMockWs();
     const p3 = createMockWs();
 
-    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 , accessCode: 'rong24' });
     const code = p0.lastState()!.roomCode;
-    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
-    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
-    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' , accessCode: 'rong24' });
+    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' , accessCode: 'rong24' });
+    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' , accessCode: 'rong24' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
     skipAnyNumberOnly(mgr, [p0, p1, p2, p3]);
 
@@ -352,11 +347,11 @@ describe('Server RoomManager unit tests', () => {
     const p2 = createMockWs();
     const p3 = createMockWs();
 
-    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 , accessCode: 'rong24' });
     const code = p0.lastState()!.roomCode;
-    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
-    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
-    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' , accessCode: 'rong24' });
+    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' , accessCode: 'rong24' });
+    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' , accessCode: 'rong24' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
     skipAnyNumberOnly(mgr, [p0, p1, p2, p3]);
 
@@ -404,9 +399,9 @@ describe('Server RoomManager unit tests', () => {
     const guest = createMockWs();
     const guestReconnected = createMockWs();
 
-    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 4 });
+    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 4 , accessCode: 'rong24' });
     const code = host.lastState()!.roomCode;
-    mgr.handleMessage(guest.ws, { type: 'join_room', roomCode: code, playerName: 'Nadia' });
+    mgr.handleMessage(guest.ws, { type: 'join_room', roomCode: code, playerName: 'Nadia' , accessCode: 'rong24' });
     const guestJoined = guest.sent.find((m) => m.type === 'room_joined');
     const token =
       guestJoined?.type === 'room_joined' ? guestJoined.reconnectToken : '';
@@ -446,11 +441,11 @@ describe('Server RoomManager unit tests', () => {
     const p2 = createMockWs();
     const p3 = createMockWs();
 
-    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4 , accessCode: 'rong24' });
     const code = p0.lastState()!.roomCode;
-    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
-    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
-    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1' , accessCode: 'rong24' });
+    mgr.handleMessage(p2.ws, { type: 'join_room', roomCode: code, playerName: 'P2' , accessCode: 'rong24' });
+    mgr.handleMessage(p3.ws, { type: 'join_room', roomCode: code, playerName: 'P3' , accessCode: 'rong24' });
     mgr.handleMessage(p0.ws, { type: 'start_match' });
     skipAnyNumberOnly(mgr, [p0, p1, p2, p3]);
 
@@ -518,8 +513,7 @@ describe('Server RoomManager unit tests', () => {
       type: 'create_room',
       playerName: 'Host',
       mode: 4,
-      avatar: 'preset:royal-king',
-    });
+      avatar: 'preset:royal-king', accessCode: 'rong24' });
     const code = host.lastState()!.roomCode;
     expect(host.lastState()!.seats[0].avatar).toBe('preset:royal-king');
 
@@ -527,8 +521,7 @@ describe('Server RoomManager unit tests', () => {
       type: 'join_room',
       roomCode: code,
       playerName: 'Nadia',
-      avatar: 'preset:scarlet-queen',
-    });
+      avatar: 'preset:scarlet-queen', accessCode: 'rong24' });
     expect(host.lastState()!.seats[1].avatar).toBe('preset:scarlet-queen');
 
     // Host assigns avatar to Bot 3
@@ -566,11 +559,11 @@ describe('Server RoomManager unit tests', () => {
   function setupPlaying4PlayerGame(bidAmount: number, favorWarbringersTrump = true) {
     const mgr = new RoomManager({ trickPauseMs: 50, bidHoldMs: 50 });
     const players = [createMockWs(), createMockWs(), createMockWs(), createMockWs()];
-    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 , accessCode: 'rong24' });
     const code = players[0].lastState()!.roomCode;
-    mgr.handleMessage(players[1].ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
-    mgr.handleMessage(players[2].ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
-    mgr.handleMessage(players[3].ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(players[1].ws, { type: 'join_room', roomCode: code, playerName: 'P1' , accessCode: 'rong24' });
+    mgr.handleMessage(players[2].ws, { type: 'join_room', roomCode: code, playerName: 'P2' , accessCode: 'rong24' });
+    mgr.handleMessage(players[3].ws, { type: 'join_room', roomCode: code, playerName: 'P3' , accessCode: 'rong24' });
     mgr.handleMessage(players[0].ws, { type: 'start_match' });
     skipAnyNumberOnly(mgr, players);
 
@@ -740,9 +733,9 @@ describe('Server RoomManager unit tests', () => {
 
     const host = createMockWs();
     const guest = createMockWs();
-    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 6 });
+    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 6 , accessCode: 'rong24' });
     const code = host.lastState()!.roomCode;
-    mgr.handleMessage(guest.ws, { type: 'join_room', roomCode: code, playerName: 'Nadia' });
+    mgr.handleMessage(guest.ws, { type: 'join_room', roomCode: code, playerName: 'Nadia' , accessCode: 'rong24' });
     mgr.handleMessage(host.ws, { type: 'fill_bots', botDifficulty: 'medium' });
     mgr.handleMessage(host.ws, { type: 'start_match' });
 
@@ -801,9 +794,9 @@ describe('Server RoomManager unit tests', () => {
     const mgr = new RoomManager({ dealHandsFn: weakHands });
     const host = createMockWs();
     const guest = createMockWs();
-    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 4 });
+    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 4 , accessCode: 'rong24' });
     const code = host.lastState()!.roomCode;
-    mgr.handleMessage(guest.ws, { type: 'join_room', roomCode: code, playerName: 'Guest' });
+    mgr.handleMessage(guest.ws, { type: 'join_room', roomCode: code, playerName: 'Guest' , accessCode: 'rong24' });
     mgr.handleMessage(host.ws, { type: 'fill_bots', botDifficulty: 'easy' });
     mgr.handleMessage(host.ws, { type: 'start_match' });
     skipAnyNumberOnly(mgr, [host, guest]);
@@ -862,11 +855,11 @@ describe('Server RoomManager unit tests', () => {
       ],
     });
     const players = [createMockWs(), createMockWs(), createMockWs(), createMockWs()];
-    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 , accessCode: 'rong24' });
     const code = players[0].lastState()!.roomCode;
-    mgr.handleMessage(players[1].ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
-    mgr.handleMessage(players[2].ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
-    mgr.handleMessage(players[3].ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(players[1].ws, { type: 'join_room', roomCode: code, playerName: 'P1' , accessCode: 'rong24' });
+    mgr.handleMessage(players[2].ws, { type: 'join_room', roomCode: code, playerName: 'P2' , accessCode: 'rong24' });
+    mgr.handleMessage(players[3].ws, { type: 'join_room', roomCode: code, playerName: 'P3' , accessCode: 'rong24' });
     mgr.handleMessage(players[0].ws, { type: 'start_match' });
 
     mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
@@ -915,11 +908,11 @@ describe('Server RoomManager unit tests', () => {
       ],
     });
     const players = [createMockWs(), createMockWs(), createMockWs(), createMockWs()];
-    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 , accessCode: 'rong24' });
     const code = players[0].lastState()!.roomCode;
-    mgr.handleMessage(players[1].ws, { type: 'join_room', roomCode: code, playerName: 'P1' });
-    mgr.handleMessage(players[2].ws, { type: 'join_room', roomCode: code, playerName: 'P2' });
-    mgr.handleMessage(players[3].ws, { type: 'join_room', roomCode: code, playerName: 'P3' });
+    mgr.handleMessage(players[1].ws, { type: 'join_room', roomCode: code, playerName: 'P1' , accessCode: 'rong24' });
+    mgr.handleMessage(players[2].ws, { type: 'join_room', roomCode: code, playerName: 'P2' , accessCode: 'rong24' });
+    mgr.handleMessage(players[3].ws, { type: 'join_room', roomCode: code, playerName: 'P3' , accessCode: 'rong24' });
     mgr.handleMessage(players[0].ws, { type: 'start_match' });
 
     mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
@@ -942,13 +935,14 @@ describe('Server RoomManager unit tests', () => {
   it('supports table-wide and targeted emoji (visible to all seats) with 3s cooldown and rejects invalid/self/empty targets', () => {
     const mgr = new RoomManager();
     const players = Array.from({ length: 6 }, () => createMockWs());
-    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 });
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 , accessCode: 'rong24' });
     const code = players[0].lastState()!.roomCode;
     for (let i = 1; i < 5; i += 1) {
       mgr.handleMessage(players[i].ws, {
         type: 'join_room',
         roomCode: code,
         playerName: `P${i}`,
+        accessCode: 'rong24',
       });
     }
     const countEmojiMsgs = (idx: number) =>
@@ -967,8 +961,7 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(players[5].ws, {
       type: 'join_room',
       roomCode: code,
-      playerName: 'P5',
-    });
+      playerName: 'P5', accessCode: 'rong24' });
 
     // Targeting self is rejected
     mgr.handleMessage(players[0].ws, {
@@ -1038,10 +1031,10 @@ describe('Server RoomManager unit tests', () => {
   it('increments lastTrumpEventId once per round on the first trump card played (by any seat)', () => {
     const mgr = new RoomManager();
     const players = Array.from({ length: 4 }, () => createMockWs());
-    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 });
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4 , accessCode: 'rong24' });
     const code = players[0].lastState()!.roomCode;
     for (let i = 1; i < 4; i += 1) {
-      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}` });
+      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}`, accessCode: 'rong24' });
     }
     mgr.handleMessage(players[0].ws, { type: 'start_match' });
     mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
@@ -1096,7 +1089,7 @@ describe('Server RoomManager unit tests', () => {
 
     const mgr = new RoomManager({ dealHandsFn: fixedHands });
     const host = createMockWs();
-    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 4 });
+    mgr.handleMessage(host.ws, { type: 'create_room', playerName: 'Host', mode: 4 , accessCode: 'rong24' });
     mgr.handleMessage(host.ws, { type: 'fill_bots', botDifficulty: 'medium' });
     mgr.handleMessage(host.ws, { type: 'start_match' });
 
@@ -1168,10 +1161,10 @@ describe('Server RoomManager unit tests', () => {
 
     const mgr = new RoomManager({ dealHandsFn: fixed6Hands });
     const players = Array.from({ length: 6 }, () => createMockWs());
-    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 });
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 , accessCode: 'rong24' });
     const code = players[0].lastState()!.roomCode;
     for (let i = 1; i < 6; i += 1) {
-      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}` });
+      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}`, accessCode: 'rong24' });
     }
     mgr.handleMessage(players[0].ws, { type: 'start_match' });
     skipAnyNumberOnly(mgr, players);
@@ -1272,10 +1265,10 @@ describe('Server RoomManager unit tests', () => {
     };
     const mgr = new RoomManager({ dealHandsFn: fixed6Hands });
     const players = Array.from({ length: 6 }, () => createMockWs());
-    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 });
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 , accessCode: 'rong24' });
     const code = players[0].lastState()!.roomCode;
     for (let i = 1; i < 6; i += 1) {
-      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}` });
+      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}`, accessCode: 'rong24' });
     }
     mgr.handleMessage(players[0].ws, { type: 'start_match' });
     skipAnyNumberOnly(mgr, players);
@@ -1311,14 +1304,14 @@ describe('Server RoomManager unit tests', () => {
     const players = Array.from({ length: 6 }, () => createMockWs());
     const observer = createMockWs();
 
-    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 });
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 , accessCode: 'rong24' });
     const code = players[0].lastState()!.roomCode;
     for (let i = 1; i < 6; i += 1) {
-      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}` });
+      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}`, accessCode: 'rong24' });
     }
 
     // 7th player joins full 6-player room -> becomes observer
-    mgr.handleMessage(observer.ws, { type: 'join_room', roomCode: code, playerName: 'Watcher' });
+    mgr.handleMessage(observer.ws, { type: 'join_room', roomCode: code, playerName: 'Watcher' , accessCode: 'rong24' });
     const joinedMsg = observer.sent.find((m) => m.type === 'room_joined') as
       | { type: 'room_joined'; seatIndex: number | null; isObserver?: boolean }
       | undefined;
@@ -1392,5 +1385,165 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(players[0].ws, { type: 'play_card', cardId: p0CardId });
     expect(observer.lastState()!.currentTrick).toHaveLength(1);
     expect(observer.lastState()!.myHand).toEqual([]);
+  });
+
+  it('requires access code to create/join, hides access code from non-creators, blocks after 5 wrong attempts for 5 minutes, and adds mid-round joiners as observers', () => {
+    const mgr = new RoomManager();
+    const host = createMockWs();
+    const guest = createMockWs();
+    const attacker = createMockWs();
+    const midRoundJoiner = createMockWs();
+
+    // Creating a room without valid 4..6 char access code is rejected
+    mgr.handleMessage(host.ws, {
+      type: 'create_room',
+      playerName: 'Host',
+      mode: 4,
+      accessCode: 'abc',
+    });
+    expect(host.errors().at(-1)).toMatch(/4 to 6/i);
+
+    mgr.handleMessage(host.ws, {
+      type: 'create_room',
+      playerName: 'Host',
+      mode: 4,
+      accessCode: 'rong24',
+    });
+    const code = host.lastState()!.roomCode;
+    // Creator sees accessCode in lobby
+    expect(host.lastState()!.accessCode).toBe('rong24');
+
+    // Wrong access code with right room code -> generic error
+    mgr.handleMessage(guest.ws, {
+      type: 'join_room',
+      roomCode: code,
+      playerName: 'Guest',
+      accessCode: 'bad999',
+    });
+    expect(guest.errors().at(-1)).toBe('Wrong room code or access code');
+
+    // Wrong room code with same generic error (does not reveal which code was wrong)
+    mgr.handleMessage(guest.ws, {
+      type: 'join_room',
+      roomCode: '9999',
+      playerName: 'Guest',
+      accessCode: 'rong24',
+    });
+    expect(guest.errors().at(-1)).toBe('Wrong room code or access code');
+
+    // Correct room code + access code succeeds; guest never receives accessCode
+    mgr.handleMessage(guest.ws, {
+      type: 'join_room',
+      roomCode: code,
+      playerName: 'Guest',
+      accessCode: 'rong24',
+    });
+    expect(guest.lastState()!.mySeatIndex).toBe(1);
+    expect(guest.lastState()!.accessCode).toBeUndefined();
+
+    // 5 wrong attempts within 5 minutes blocks that connection for 5 minutes
+    for (let i = 0; i < 4; i += 1) {
+      mgr.handleMessage(attacker.ws, {
+        type: 'join_room',
+        roomCode: code,
+        playerName: 'Attacker',
+        accessCode: 'wrong1',
+      });
+      expect(attacker.errors().at(-1)).toBe('Wrong room code or access code');
+    }
+    mgr.handleMessage(attacker.ws, {
+      type: 'join_room',
+      roomCode: code,
+      playerName: 'Attacker',
+      accessCode: 'wrong1',
+    });
+    expect(attacker.errors().at(-1)).toBe(
+      'Too many attempts. Try again in 5 minutes.',
+    );
+
+    // Even with the right access code while blocked, still rejected
+    mgr.handleMessage(attacker.ws, {
+      type: 'join_room',
+      roomCode: code,
+      playerName: 'Attacker',
+      accessCode: 'rong24',
+    });
+    expect(attacker.errors().at(-1)).toBe(
+      'Too many attempts. Try again in 5 minutes.',
+    );
+
+    // After 5 minutes pass, join succeeds
+    vi.advanceTimersByTime(5 * 60 * 1000 + 10);
+    mgr.handleMessage(attacker.ws, {
+      type: 'join_room',
+      roomCode: code,
+      playerName: 'Attacker',
+      accessCode: 'rong24',
+    });
+    expect(attacker.lastState()!.mySeatIndex).toBe(2);
+
+    // Fill remaining seat with bot and start match -> creator no longer receives accessCode on table
+    mgr.handleMessage(host.ws, { type: 'fill_bots', botDifficulty: 'easy' });
+    mgr.handleMessage(host.ws, { type: 'start_match' });
+    expect(host.lastState()!.accessCode).toBeUndefined();
+
+    // Joining mid-round with correct codes adds player as an observer
+    mgr.handleMessage(midRoundJoiner.ws, {
+      type: 'join_room',
+      roomCode: code,
+      playerName: 'LateJoiner',
+      accessCode: 'rong24',
+    });
+    expect(midRoundJoiner.lastState()!.isObserver).toBe(true);
+    expect(midRoundJoiner.lastState()!.mySeatIndex).toBeNull();
+    expect(midRoundJoiner.lastState()!.accessCode).toBeUndefined();
+    expect(midRoundJoiner.lastState()!.myHand).toEqual([]);
+  });
+
+  it('allows a seated player to give their seat to an observer at the end of a round (and rejects mid-round)', () => {
+    const fixed4Hands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return Array.from({ length: 4 }, (_, idx) =>
+        (['2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A'] as const).map((rank, j) => ({
+          id: `${suits[(idx + j) % 4]}-${rank}-g${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank,
+        })),
+      );
+    };
+    const mgr = new RoomManager({ dealHandsFn: fixed4Hands, surrenderVoteMs: 15_000 });
+    const players = Array.from({ length: 4 }, () => createMockWs());
+    const watcher = createMockWs();
+
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 4, accessCode: 'rong24' });
+    const code = players[0].lastState()!.roomCode;
+    for (let i = 1; i < 4; i += 1) {
+      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}`, accessCode: 'rong24' });
+    }
+    mgr.handleMessage(watcher.ws, { type: 'join_room', roomCode: code, playerName: 'Watcher', accessCode: 'rong24' });
+    mgr.handleMessage(players[0].ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, players);
+
+    // Mid-round handover is rejected
+    mgr.handleMessage(players[1].ws, { type: 'give_seat_to_observer' });
+    expect(players[1].errors().at(-1)).toMatch(/end of a round/i);
+
+    // End the round via surrender
+    mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
+    mgr.handleMessage(players[1].ws, { type: 'start_surrender' });
+    mgr.handleMessage(players[3].ws, { type: 'cast_surrender_vote', vote: 'yes' });
+    expect(players[1].lastState()!.phase).toBe('round_result');
+
+    // Now P1 hands Seat 1 over to Watcher
+    mgr.handleMessage(players[1].ws, { type: 'give_seat_to_observer' });
+
+    expect(watcher.lastState()!.isObserver).toBe(false);
+    expect(watcher.lastState()!.mySeatIndex).toBe(1);
+    expect(watcher.lastState()!.seats[1].name).toBe('Watcher');
+
+    expect(players[1].lastState()!.isObserver).toBe(true);
+    expect(players[1].lastState()!.mySeatIndex).toBeNull();
+    expect(players[1].lastState()!.myHand).toEqual([]);
   });
 });

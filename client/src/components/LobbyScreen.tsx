@@ -52,8 +52,13 @@ interface LobbyScreenProps {
   myAvatar?: string;
   onSelectMyAvatar?: (avatar: string) => void;
   onSetSeatAvatar?: (avatar: string, seatIndex?: number) => void;
-  onCreateRoom: (playerName: string, mode: GameMode, roomName?: string) => void;
-  onJoinRoom: (roomCode: string, playerName: string) => void;
+  onCreateRoom: (
+    playerName: string,
+    mode: GameMode,
+    accessCode: string,
+    roomName?: string,
+  ) => void;
+  onJoinRoom: (roomCode: string, playerName: string, accessCode: string) => void;
   onUpdateMode: (mode: GameMode) => void;
   onSetSeat: (
     seatIndex: number,
@@ -91,7 +96,9 @@ export function LobbyScreen({
   const [playerName, setPlayerName] = useState('Player 1');
   const [roomName, setRoomName] = useState('Friends Table');
   const [mode, setMode] = useState<GameMode>(6);
+  const [createAccessCode, setCreateAccessCode] = useState('');
   const [joinCode, setJoinCode] = useState('');
+  const [joinAccessCode, setJoinAccessCode] = useState('');
   const [copiedMsg, setCopiedMsg] = useState<string | null>(null);
   const [botDialogSeat, setBotDialogSeat] = useState<number | null>(null);
   const [avatarDialogTarget, setAvatarDialogTarget] = useState<
@@ -176,6 +183,30 @@ export function LobbyScreen({
               }}
             >
               <span className="room-code-pill">#{roomView.roomCode}</span>
+              {roomView.accessCode && (
+                <>
+                  <span
+                    className="room-code-pill"
+                    data-testid="creator-access-code"
+                  >
+                    Access: {roomView.accessCode}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn btn-sm"
+                    data-testid="copy-access-code-btn"
+                    onClick={() => {
+                      const code = roomView.accessCode!;
+                      if (navigator.clipboard?.writeText) {
+                        navigator.clipboard.writeText(code).catch(() => {});
+                      }
+                      setCopiedMsg('Access code copied!');
+                    }}
+                  >
+                    Copy
+                  </button>
+                </>
+              )}
               <span
                 className="observer-count-pill"
                 data-testid="observer-count"
@@ -544,7 +575,9 @@ export function LobbyScreen({
             className="panel-box"
             onSubmit={(e) => {
               e.preventDefault();
-              onCreateRoom(playerName, mode, roomName);
+              if (createAccessCode.trim().length >= 4) {
+                onCreateRoom(playerName, mode, createAccessCode.trim(), roomName);
+              }
             }}
           >
             <h2>Create a Room</h2>
@@ -559,6 +592,24 @@ export function LobbyScreen({
                 value={roomName}
                 onChange={(e) => setRoomName(e.target.value)}
                 placeholder="Friends Table"
+              />
+            </div>
+
+            <div className="field-group">
+              <label htmlFor="create-access-code-input">
+                Access Code (4–6 letters/digits)
+              </label>
+              <input
+                id="create-access-code-input"
+                data-testid="create-access-code-input"
+                className="text-input"
+                type="text"
+                minLength={4}
+                maxLength={6}
+                value={createAccessCode}
+                onChange={(e) => setCreateAccessCode(e.target.value)}
+                placeholder="e.g. rong24"
+                required
               />
             </div>
 
@@ -590,15 +641,21 @@ export function LobbyScreen({
               <button
                 type="submit"
                 className="btn btn-primary"
-                disabled={status !== 'connected'}
+                disabled={
+                  status !== 'connected' || createAccessCode.trim().length < 4
+                }
               >
                 Create Room
               </button>
-              {status !== 'connected' && (
+              {status !== 'connected' ? (
                 <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                   Connecting to server...
                 </span>
-              )}
+              ) : createAccessCode.trim().length < 4 ? (
+                <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                  Enter an access code (min 4 characters)
+                </span>
+              ) : null}
             </div>
           </form>
 
@@ -607,8 +664,11 @@ export function LobbyScreen({
               style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}
               onSubmit={(e) => {
                 e.preventDefault();
-                if (joinCode.trim().length >= 4) {
-                  onJoinRoom(joinCode, playerName);
+                if (
+                  joinCode.trim().length >= 4 &&
+                  joinAccessCode.trim().length >= 4
+                ) {
+                  onJoinRoom(joinCode, playerName, joinAccessCode.trim());
                 }
               }}
             >
@@ -617,6 +677,7 @@ export function LobbyScreen({
                 <label htmlFor="join-code-input">4-Digit Room Code</label>
                 <input
                   id="join-code-input"
+                  data-testid="join-room-code-input"
                   className="text-input"
                   type="text"
                   maxLength={6}
@@ -626,11 +687,30 @@ export function LobbyScreen({
                   required
                 />
               </div>
+              <div className="field-group">
+                <label htmlFor="join-access-code-input">Access Code</label>
+                <input
+                  id="join-access-code-input"
+                  data-testid="join-access-code-input"
+                  className="text-input"
+                  type="text"
+                  minLength={4}
+                  maxLength={6}
+                  value={joinAccessCode}
+                  onChange={(e) => setJoinAccessCode(e.target.value)}
+                  placeholder="e.g. rong24"
+                  required
+                />
+              </div>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
                 <button
                   type="submit"
                   className="btn btn-secondary"
-                  disabled={status !== 'connected' || joinCode.trim().length < 4}
+                  disabled={
+                    status !== 'connected' ||
+                    joinCode.trim().length < 4 ||
+                    joinAccessCode.trim().length < 4
+                  }
                 >
                   Join by Code
                 </button>
@@ -638,9 +718,9 @@ export function LobbyScreen({
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
                     Connecting to server...
                   </span>
-                ) : joinCode.trim().length < 4 ? (
+                ) : joinCode.trim().length < 4 || joinAccessCode.trim().length < 4 ? (
                   <span style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                    Enter a 4-digit room code to join
+                    Enter room code and access code to join
                   </span>
                 ) : null}
               </div>
@@ -668,7 +748,9 @@ export function LobbyScreen({
                         type="button"
                         className="btn btn-sm btn-secondary"
                         disabled={status !== 'connected'}
-                        onClick={() => onJoinRoom(f.roomCode!, playerName)}
+                        onClick={() =>
+                          onJoinRoom(f.roomCode!, playerName, joinAccessCode.trim())
+                        }
                       >
                         Accept Invite (#{f.roomCode})
                       </button>
