@@ -35,6 +35,7 @@ export function App() {
     fillBots,
     claimSeat,
     giveSeatToObserver,
+    enterObserverMode,
     startMatch,
     placeBid,
     selectTrump,
@@ -254,6 +255,7 @@ export function App() {
             onSetSeat={setSeat}
             onFillBots={fillBots}
             onClaimSeat={claimSeat}
+            onEnterObserverMode={enterObserverMode}
             onStartMatch={startMatch}
             onLeaveRoom={() => {
               setLocalSeatAvatars({});

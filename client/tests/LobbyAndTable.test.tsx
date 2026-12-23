@@ -3256,4 +3256,31 @@ describe('Client Card Privacy & Sanitization', () => {
     expect(screen.getByTestId('table-seat-3')).toHaveTextContent('6');
     expect(screen.getByTestId('table-seat-4')).toHaveTextContent('8');
   });
+
+  it('shows Observe Mode button in LobbyScreen for seated players and calls onEnterObserverMode', () => {
+    const onEnterObserverMode = vi.fn();
+    render(
+      <LobbyScreen
+        status="connected"
+        roomView={makeBaseRoom({ phase: 'lobby', mySeatIndex: 0, isObserver: false })}
+        onCreateRoom={vi.fn()}
+        onJoinRoom={vi.fn()}
+        onUpdateMode={vi.fn()}
+        onSetSeat={vi.fn()}
+        onFillBots={vi.fn()}
+        onClaimSeat={vi.fn()}
+        onEnterObserverMode={onEnterObserverMode}
+        onStartMatch={vi.fn()}
+        onLeaveRoom={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onReconnect={vi.fn()}
+      />,
+    );
+
+    const obsBtn = screen.getByTestId('enter-observer-btn');
+    expect(obsBtn).toHaveTextContent('Observe Mode');
+    fireEvent.click(obsBtn);
+    expect(onEnterObserverMode).toHaveBeenCalledTimes(1);
+  });
 });

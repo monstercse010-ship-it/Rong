@@ -307,6 +307,9 @@ export class RoomManager {
       case 'give_seat_to_observer':
         this.handleGiveSeatToObserver(ws, msg.observerIndex);
         break;
+      case 'enter_observer_mode':
+        this.handleEnterObserverMode(ws);
+        break;
       case 'start_match':
         this.startMatch(ws);
         break;
@@ -861,10 +864,77 @@ export class RoomManager {
     this.broadcastState(room);
   }
 
-  private claimSeat(ws: WebSocket, targetSeatIndex: number): void {
+  private handleEnterObserverMode(ws: WebSocket): void {
     const ctx = this.requireSession(ws);
     if (!ctx) return;
     const { room, session } = ctx;
+
+    if (room.phase !== 'lobby') {
+      this.sendError(
+        ws,
+        'You can switch to observer mode in the lobby or hand over your seat at the end of a round.',
+      );
+      return;
+    }
+
+    const currentSeat = room.seats[session.seatIndex];
+    const playerName = currentSeat.name;
+    const wasHost = currentSeat.isHost;
+    const token = currentSeat.reconnectToken ?? this.generateToken();
+
+    currentSeat.kind = 'empty';
+    currentSeat.botDifficulty = undefined;
+    currentSeat.name = 'Empty Seat';
+    currentSeat.avatar = undefined;
+    currentSeat.isHost = false;
+    currentSeat.reconnectToken = null;
+    currentSeat.ws = null;
+
+    if (wasHost) {
+      const nextHuman = room.seats.find(
+        (s) => s.kind === 'human' && s.ws !== null,
+      );
+      if (nextHuman) {
+        nextHuman.isHost = true;
+      }
+    }
+
+    room.observers.push({
+      name: playerName,
+      reconnectToken: token,
+      ws,
+    });
+
+    this.sessions.set(ws, {
+      roomCode: room.roomCode,
+      seatIndex: null,
+      isObserver: true,
+      reconnectToken: token,
+    });
+
+    room.statusMessage = `${playerName} switched to observer mode.`;
+    this.send(ws, {
+      type: 'room_joined',
+      roomCode: room.roomCode,
+      reconnectToken: token,
+      seatIndex: null,
+      isObserver: true,
+    });
+    this.broadcastState(room);
+  }
+
+  private claimSeat(ws: WebSocket, targetSeatIndex: number): void {
+    const session = this.sessions.get(ws);
+    if (!session) {
+      this.sendError(ws, 'You are not in a room.');
+      return;
+    }
+    const room = this.rooms.get(session.roomCode);
+    if (!room) {
+      this.sessions.delete(ws);
+      this.sendError(ws, 'Room no longer exists.');
+      return;
+    }
 
     if (!this.isRoundBoundary(room)) {
       this.sendError(
@@ -878,13 +948,53 @@ export class RoomManager {
       return;
     }
 
-    const currentSeat = room.seats[session.seatIndex];
     const targetSeat = room.seats[targetSeatIndex];
-    if (targetSeat.seatIndex === currentSeat.seatIndex) return;
     if (targetSeat.ws !== null) {
       this.sendError(ws, 'That seat is already occupied.');
       return;
     }
+
+    if (session.isObserver || session.seatIndex === null) {
+      if (room.phase !== 'lobby' && targetSeat.kind !== 'bot') {
+        this.sendError(ws, 'That seat is not available.');
+        return;
+      }
+      const obsIdx = room.observers.findIndex((o) => o.ws === ws);
+      const obs =
+        obsIdx >= 0
+          ? room.observers.splice(obsIdx, 1)[0]
+          : { name: 'Player', reconnectToken: session.reconnectToken, ws };
+      const hasHost = room.seats.some((s) => s.kind === 'human' && s.isHost);
+
+      targetSeat.kind = 'human';
+      targetSeat.botDifficulty = undefined;
+      targetSeat.name = obs.name;
+      targetSeat.avatar = undefined;
+      targetSeat.isHost = !hasHost;
+      targetSeat.reconnectToken = obs.reconnectToken;
+      targetSeat.ws = ws;
+
+      this.sessions.set(ws, {
+        roomCode: room.roomCode,
+        seatIndex: targetSeatIndex,
+        isObserver: false,
+        reconnectToken: obs.reconnectToken,
+      });
+
+      room.statusMessage = `${obs.name} sat in Seat ${targetSeatIndex + 1}.`;
+      this.send(ws, {
+        type: 'room_joined',
+        roomCode: room.roomCode,
+        reconnectToken: obs.reconnectToken,
+        seatIndex: targetSeatIndex,
+        isObserver: false,
+      });
+      this.broadcastState(room);
+      return;
+    }
+
+    const currentSeat = room.seats[session.seatIndex];
+    if (targetSeat.seatIndex === currentSeat.seatIndex) return;
 
     const playerName = currentSeat.name;
     const playerAvatar = currentSeat.avatar;

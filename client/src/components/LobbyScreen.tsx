@@ -68,6 +68,7 @@ interface LobbyScreenProps {
   ) => void;
   onFillBots: (botDifficulty?: BotDifficulty) => void;
   onClaimSeat: (seatIndex: number) => void;
+  onEnterObserverMode?: () => void;
   onStartMatch: () => void;
   onLeaveRoom: () => void;
   onOpenLeaderboard: () => void;
@@ -87,6 +88,7 @@ export function LobbyScreen({
   onSetSeat,
   onFillBots,
   onClaimSeat,
+  onEnterObserverMode,
   onStartMatch,
   onLeaveRoom,
   onOpenLeaderboard,
@@ -427,9 +429,21 @@ export function LobbyScreen({
               marginBlockStart: '1rem',
             }}
           >
-            <button type="button" className="btn btn-danger" onClick={onLeaveRoom}>
-              Leave Room
-            </button>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+              <button type="button" className="btn btn-danger" onClick={onLeaveRoom}>
+                Leave Room
+              </button>
+              {!isObserver && onEnterObserverMode && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  data-testid="enter-observer-btn"
+                  onClick={onEnterObserverMode}
+                >
+                  Observe Mode
+                </button>
+              )}
+            </div>
             {isHost ? (
               <button
                 type="button"

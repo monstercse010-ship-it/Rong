@@ -1632,4 +1632,27 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(p0.ws, { type: 'claim_seat', seatIndex: 0 });
     expect(p0.errors().at(-1)).toMatch(/start or end of a round/i);
   });
+
+  it('allows any seated player in the lobby to enter observer mode and an observer to sit back in an empty seat', () => {
+    const mgr = new RoomManager();
+    const p0 = createMockWs();
+    const p1 = createMockWs();
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4, accessCode: 'rong24' });
+    const code = p0.lastState()!.roomCode;
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1', accessCode: 'rong24' });
+
+    // P1 clicks Observe Mode in lobby -> moves to observers, Seat 1 becomes empty
+    mgr.handleMessage(p1.ws, { type: 'enter_observer_mode' });
+    expect(p1.lastState()!.isObserver).toBe(true);
+    expect(p1.lastState()!.mySeatIndex).toBeNull();
+    expect(p0.lastState()!.observerCount).toBe(1);
+    expect(p0.lastState()!.seats[1].kind).toBe('empty');
+
+    // P1 (now observer) clicks Sit Here on empty Seat 2 -> takes Seat 2
+    mgr.handleMessage(p1.ws, { type: 'claim_seat', seatIndex: 2 });
+    expect(p1.lastState()!.isObserver).toBe(false);
+    expect(p1.lastState()!.mySeatIndex).toBe(2);
+    expect(p0.lastState()!.observerCount).toBe(0);
+    expect(p0.lastState()!.seats[2].name).toBe('P1');
+  });
 });

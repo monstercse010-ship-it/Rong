@@ -235,6 +235,9 @@ export type ClientMessage =
       observerIndex?: number;
     }
   | {
+      type: 'enter_observer_mode';
+    }
+  | {
       type: 'start_match';
     }
   | {

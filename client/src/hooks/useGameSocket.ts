@@ -313,6 +313,10 @@ export function useGameSocket() {
     [send],
   );
 
+  const enterObserverMode = useCallback(() => {
+    send({ type: 'enter_observer_mode' });
+  }, [send]);
+
   const startMatch = useCallback(() => {
     send({ type: 'start_match' });
   }, [send]);
@@ -396,6 +400,7 @@ export function useGameSocket() {
     fillBots,
     claimSeat,
     giveSeatToObserver,
+    enterObserverMode,
     startMatch,
     placeBid,
     selectTrump,
