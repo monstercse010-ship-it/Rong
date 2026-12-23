@@ -245,12 +245,8 @@ export function App() {
             myAvatar={myAvatar}
             onSelectMyAvatar={handleSelectMyAvatar}
             onSetSeatAvatar={handleSetSeatAvatar}
-            onCreateRoom={(name, m, accessCode, rName) =>
-              createRoom(name, m, accessCode, rName, myAvatar || undefined)
-            }
-            onJoinRoom={(code, name, accessCode) =>
-              joinRoom(code, name, accessCode, myAvatar || undefined)
-            }
+            onCreateRoom={(name, m, rName) => createRoom(name, m, rName, myAvatar || undefined)}
+            onJoinRoom={(code, name) => joinRoom(code, name, myAvatar || undefined)}
             onUpdateMode={updateMode}
             onSetSeat={setSeat}
             onFillBots={fillBots}

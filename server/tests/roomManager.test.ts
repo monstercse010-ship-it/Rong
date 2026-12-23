@@ -98,7 +98,7 @@ describe('Server RoomManager unit tests', () => {
       type: 'join_room',
       roomCode: '0000',
       playerName: 'Nobody', accessCode: 'rong24' });
-    expect(lost.errors().at(-1)).toBe('Wrong room code or access code');
+    expect(lost.errors().at(-1)).toMatch(/not found/i);
 
     mgr.handleMessage(friend.ws, {
       type: 'join_room',
@@ -1387,116 +1387,27 @@ describe('Server RoomManager unit tests', () => {
     expect(observer.lastState()!.myHand).toEqual([]);
   });
 
-  it('requires access code to create/join, hides access code from non-creators, blocks after 5 wrong attempts for 5 minutes, and adds mid-round joiners as observers', () => {
+  it('adds mid-round joiners as observers using just the room code', () => {
     const mgr = new RoomManager();
     const host = createMockWs();
-    const guest = createMockWs();
-    const attacker = createMockWs();
     const midRoundJoiner = createMockWs();
 
-    // Creating a room without valid 4..6 char access code is rejected
     mgr.handleMessage(host.ws, {
       type: 'create_room',
       playerName: 'Host',
       mode: 4,
-      accessCode: 'abc',
-    });
-    expect(host.errors().at(-1)).toMatch(/4 to 6/i);
-
-    mgr.handleMessage(host.ws, {
-      type: 'create_room',
-      playerName: 'Host',
-      mode: 4,
-      accessCode: 'rong24',
     });
     const code = host.lastState()!.roomCode;
-    // Creator sees accessCode in lobby
-    expect(host.lastState()!.accessCode).toBe('rong24');
-
-    // Wrong access code with right room code -> generic error
-    mgr.handleMessage(guest.ws, {
-      type: 'join_room',
-      roomCode: code,
-      playerName: 'Guest',
-      accessCode: 'bad999',
-    });
-    expect(guest.errors().at(-1)).toBe('Wrong room code or access code');
-
-    // Wrong room code with same generic error (does not reveal which code was wrong)
-    mgr.handleMessage(guest.ws, {
-      type: 'join_room',
-      roomCode: '9999',
-      playerName: 'Guest',
-      accessCode: 'rong24',
-    });
-    expect(guest.errors().at(-1)).toBe('Wrong room code or access code');
-
-    // Correct room code + access code succeeds; guest never receives accessCode
-    mgr.handleMessage(guest.ws, {
-      type: 'join_room',
-      roomCode: code,
-      playerName: 'Guest',
-      accessCode: 'rong24',
-    });
-    expect(guest.lastState()!.mySeatIndex).toBe(1);
-    expect(guest.lastState()!.accessCode).toBeUndefined();
-
-    // 5 wrong attempts within 5 minutes blocks that connection for 5 minutes
-    for (let i = 0; i < 4; i += 1) {
-      mgr.handleMessage(attacker.ws, {
-        type: 'join_room',
-        roomCode: code,
-        playerName: 'Attacker',
-        accessCode: 'wrong1',
-      });
-      expect(attacker.errors().at(-1)).toBe('Wrong room code or access code');
-    }
-    mgr.handleMessage(attacker.ws, {
-      type: 'join_room',
-      roomCode: code,
-      playerName: 'Attacker',
-      accessCode: 'wrong1',
-    });
-    expect(attacker.errors().at(-1)).toBe(
-      'Too many attempts. Try again in 5 minutes.',
-    );
-
-    // Even with the right access code while blocked, still rejected
-    mgr.handleMessage(attacker.ws, {
-      type: 'join_room',
-      roomCode: code,
-      playerName: 'Attacker',
-      accessCode: 'rong24',
-    });
-    expect(attacker.errors().at(-1)).toBe(
-      'Too many attempts. Try again in 5 minutes.',
-    );
-
-    // After 5 minutes pass, join succeeds
-    vi.advanceTimersByTime(5 * 60 * 1000 + 10);
-    mgr.handleMessage(attacker.ws, {
-      type: 'join_room',
-      roomCode: code,
-      playerName: 'Attacker',
-      accessCode: 'rong24',
-    });
-    expect(attacker.lastState()!.mySeatIndex).toBe(2);
-
-    // Fill remaining seat with bot and start match -> creator no longer receives accessCode on table
     mgr.handleMessage(host.ws, { type: 'fill_bots', botDifficulty: 'easy' });
     mgr.handleMessage(host.ws, { type: 'start_match' });
-    expect(host.lastState()!.accessCode).toBeUndefined();
 
-    // Joining mid-round with correct codes adds player as an observer
     mgr.handleMessage(midRoundJoiner.ws, {
       type: 'join_room',
       roomCode: code,
       playerName: 'LateJoiner',
-      accessCode: 'rong24',
     });
     expect(midRoundJoiner.lastState()!.isObserver).toBe(true);
     expect(midRoundJoiner.lastState()!.mySeatIndex).toBeNull();
-    expect(midRoundJoiner.lastState()!.accessCode).toBeUndefined();
     expect(midRoundJoiner.lastState()!.myHand).toEqual([]);
   });
 

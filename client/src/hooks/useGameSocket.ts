@@ -242,26 +242,15 @@ export function useGameSocket() {
   }, []);
 
   const createRoom = useCallback(
-    (
-      playerName: string,
-      mode: GameMode,
-      accessCode: string,
-      roomName?: string,
-      avatar?: string,
-    ) => {
-      send({ type: 'create_room', playerName, mode, accessCode, roomName, avatar });
+    (playerName: string, mode: GameMode, roomName?: string, avatar?: string) => {
+      send({ type: 'create_room', playerName, mode, roomName, avatar });
     },
     [send],
   );
 
   const joinRoom = useCallback(
-    (
-      roomCode: string,
-      playerName: string,
-      accessCode: string,
-      avatar?: string,
-    ) => {
-      send({ type: 'join_room', roomCode, playerName, accessCode, avatar });
+    (roomCode: string, playerName: string, avatar?: string) => {
+      send({ type: 'join_room', roomCode, playerName, avatar });
     },
     [send],
   );

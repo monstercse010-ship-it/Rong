@@ -518,9 +518,6 @@ describe('buildWebSocketUrl and reconnect backoff', () => {
 
     rerender(<LobbyScreen status="connected" {...baseProps} />);
     expect(screen.getByTestId('connection-status-pill')).toHaveTextContent('● Online');
-    fireEvent.change(screen.getByTestId('create-access-code-input'), {
-      target: { value: 'rong24' },
-    });
     expect(screen.getByRole('button', { name: 'Create Room' })).toBeEnabled();
     expect(screen.getByTestId('app-logo')).toHaveAttribute('src', '/logo.jpg');
   });
@@ -3057,94 +3054,7 @@ describe('Observer UI (Lobby and Table)', () => {
   });
 });
 
-describe('Access Code UI (Create, Join, Creator-only Lobby Display)', () => {
-  it('requires at least 4 characters for access code on Create Room and requires both codes on Join Room', () => {
-    const onCreateRoom = vi.fn();
-    const onJoinRoom = vi.fn();
-
-    render(
-      <LobbyScreen
-        status="connected"
-        roomView={null}
-        onCreateRoom={onCreateRoom}
-        onJoinRoom={onJoinRoom}
-        onUpdateMode={vi.fn()}
-        onSetSeat={vi.fn()}
-        onFillBots={vi.fn()}
-        onClaimSeat={vi.fn()}
-        onStartMatch={vi.fn()}
-        onLeaveRoom={vi.fn()}
-        onOpenLeaderboard={vi.fn()}
-        onOpenRules={vi.fn()}
-        onReconnect={vi.fn()}
-      />,
-    );
-
-    const createBtn = screen.getByRole('button', { name: 'Create Room' });
-    expect(createBtn).toBeDisabled();
-
-    const createAccessInput = screen.getByTestId('create-access-code-input');
-    fireEvent.change(createAccessInput, { target: { value: 'abc' } });
-    expect(createBtn).toBeDisabled();
-
-    fireEvent.change(createAccessInput, { target: { value: 'rong24' } });
-    expect(createBtn).toBeEnabled();
-    fireEvent.click(createBtn);
-    expect(onCreateRoom).toHaveBeenCalledWith('Player 1', 6, 'rong24', 'Friends Table');
-
-    const joinBtn = screen.getByRole('button', { name: 'Join by Code' });
-    expect(joinBtn).toBeDisabled();
-
-    fireEvent.change(screen.getByTestId('join-room-code-input'), {
-      target: { value: '4028' },
-    });
-    expect(joinBtn).toBeDisabled();
-
-    fireEvent.change(screen.getByTestId('join-access-code-input'), {
-      target: { value: 'rong24' },
-    });
-    expect(joinBtn).toBeEnabled();
-    fireEvent.click(joinBtn);
-    expect(onJoinRoom).toHaveBeenCalledWith('4028', 'Player 1', 'rong24');
-  });
-
-  it('shows access code and Copy button only to the room creator in the lobby', () => {
-    const baseProps = {
-      status: 'connected' as const,
-      onCreateRoom: vi.fn(),
-      onJoinRoom: vi.fn(),
-      onUpdateMode: vi.fn(),
-      onSetSeat: vi.fn(),
-      onFillBots: vi.fn(),
-      onClaimSeat: vi.fn(),
-      onStartMatch: vi.fn(),
-      onLeaveRoom: vi.fn(),
-      onOpenLeaderboard: vi.fn(),
-      onOpenRules: vi.fn(),
-      onReconnect: vi.fn(),
-    };
-
-    const { rerender } = render(
-      <LobbyScreen
-        {...baseProps}
-        roomView={makeBaseRoom({ mySeatIndex: 0, accessCode: 'rong24' })}
-      />,
-    );
-
-    expect(screen.getByTestId('creator-access-code')).toHaveTextContent('Access: rong24');
-    expect(screen.getByTestId('copy-access-code-btn')).toBeInTheDocument();
-
-    // Non-creator seat receives no accessCode -> hidden
-    rerender(
-      <LobbyScreen
-        {...baseProps}
-        roomView={makeBaseRoom({ mySeatIndex: 1, accessCode: undefined })}
-      />,
-    );
-    expect(screen.queryByTestId('creator-access-code')).toBeNull();
-    expect(screen.queryByTestId('copy-access-code-btn')).toBeNull();
-  });
-
+describe('RoundResultDialog Observer Handover UI', () => {
   it('shows Give seat to observer button in RoundResultDialog when observers are waiting', () => {
     const onGiveSeatToObserver = vi.fn();
     render(
