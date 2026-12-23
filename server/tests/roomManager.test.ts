@@ -1294,4 +1294,103 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(players[2].ws, { type: 'place_bid', bid: 'skip' });
     expect(players[2].errors().at(-1)).toBe('Surrender vote in progress');
   });
+
+  it('adds extra player joining a full room as an observer, hides all hands, rejects all player intents, and leaves seated players unaffected', () => {
+    const fixed6Hands = (): Card[][] => {
+      const suits: ('spade' | 'heart' | 'diamond' | 'club')[] = ['spade', 'heart', 'diamond', 'club'];
+      return Array.from({ length: 6 }, (_, idx) =>
+        (['2', '3', '4', '5', '6', '7', '8', '9', 'A'] as const).map((rank, j) => ({
+          id: `${suits[(idx + j) % 4]}-${rank}-o${idx}-${j}`,
+          kind: 'standard' as const,
+          suit: suits[(idx + j) % 4],
+          rank,
+        })),
+      );
+    };
+    const mgr = new RoomManager({ dealHandsFn: fixed6Hands });
+    const players = Array.from({ length: 6 }, () => createMockWs());
+    const observer = createMockWs();
+
+    mgr.handleMessage(players[0].ws, { type: 'create_room', playerName: 'P0', mode: 6 });
+    const code = players[0].lastState()!.roomCode;
+    for (let i = 1; i < 6; i += 1) {
+      mgr.handleMessage(players[i].ws, { type: 'join_room', roomCode: code, playerName: `P${i}` });
+    }
+
+    // 7th player joins full 6-player room -> becomes observer
+    mgr.handleMessage(observer.ws, { type: 'join_room', roomCode: code, playerName: 'Watcher' });
+    const joinedMsg = observer.sent.find((m) => m.type === 'room_joined') as
+      | { type: 'room_joined'; seatIndex: number | null; isObserver?: boolean }
+      | undefined;
+    expect(joinedMsg?.seatIndex).toBeNull();
+    expect(joinedMsg?.isObserver).toBe(true);
+
+    const obsLobby = observer.lastState()!;
+    expect(obsLobby.isObserver).toBe(true);
+    expect(obsLobby.mySeatIndex).toBeNull();
+    expect(obsLobby.observerCount).toBe(1);
+    expect(obsLobby.myHand).toEqual([]);
+    expect(players[0].lastState()!.observerCount).toBe(1);
+
+    // Observer cannot start match; host starts match normally
+    mgr.handleMessage(observer.ws, { type: 'start_match' });
+    expect(observer.errors().at(-1)).toMatch(/observers cannot/i);
+
+    mgr.handleMessage(players[0].ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, players);
+
+    // Observer never receives any player's hand
+    const obsBidding = observer.lastState()!;
+    expect(obsBidding.phase).toBe('bidding');
+    expect(obsBidding.myHand).toEqual([]);
+    expect(obsBidding.legalCardIds).toEqual([]);
+    expect(obsBidding.seats.every((s) => s.cardCount === 9)).toBe(true);
+
+    // Observer bid and pass are rejected
+    mgr.handleMessage(observer.ws, { type: 'place_bid', bid: 5 });
+    expect(observer.errors().at(-1)).toMatch(/observers cannot/i);
+    mgr.handleMessage(observer.ws, { type: 'place_bid', bid: 'skip' });
+    expect(observer.errors().at(-1)).toMatch(/observers cannot/i);
+    expect(players[0].lastState()!.bidHistory).toHaveLength(0);
+
+    // Observer emoji is rejected
+    mgr.handleMessage(observer.ws, { type: 'send_emoji', kind: 'broadcast', emoji: '👏' });
+    expect(observer.errors().at(-1)).toMatch(/observers cannot/i);
+
+    // Seated players complete bidding & trump selection
+    mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
+    for (let i = 1; i < 6; i += 1) {
+      mgr.handleMessage(players[i].ws, { type: 'place_bid', bid: 'skip' });
+    }
+    mgr.handleMessage(observer.ws, { type: 'select_trump', suit: 'spade' });
+    expect(observer.errors().at(-1)).toMatch(/observers cannot/i);
+
+    mgr.handleMessage(players[0].ws, { type: 'select_trump', suit: 'spade' });
+    expect(players[0].lastState()!.phase).toBe('playing');
+    expect(observer.lastState()!.phase).toBe('playing');
+    expect(observer.lastState()!.myHand).toEqual([]);
+
+    // Observer play_card, start_surrender, and cast_surrender_vote are rejected
+    const p0CardId = players[0].lastState()!.myHand[0].id;
+    mgr.handleMessage(observer.ws, { type: 'play_card', cardId: p0CardId });
+    expect(observer.errors().at(-1)).toMatch(/observers cannot/i);
+    expect(players[0].lastState()!.currentTrick).toHaveLength(0);
+
+    mgr.handleMessage(observer.ws, { type: 'start_surrender' });
+    expect(observer.errors().at(-1)).toMatch(/observers cannot/i);
+    expect(players[0].lastState()!.paused).toBe(false);
+
+    mgr.handleMessage(players[0].ws, { type: 'start_surrender' });
+    mgr.handleMessage(observer.ws, { type: 'cast_surrender_vote', vote: 'yes' });
+    expect(observer.errors().at(-1)).toMatch(/observers cannot/i);
+
+    // Seated teammate can still vote and cancel normally
+    mgr.handleMessage(players[2].ws, { type: 'cast_surrender_vote', vote: 'no' });
+    expect(players[0].lastState()!.paused).toBe(false);
+
+    // Seated player plays card unaffected
+    mgr.handleMessage(players[0].ws, { type: 'play_card', cardId: p0CardId });
+    expect(observer.lastState()!.currentTrick).toHaveLength(1);
+    expect(observer.lastState()!.myHand).toEqual([]);
+  });
 });

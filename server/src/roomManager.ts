@@ -62,12 +62,19 @@ interface SeatSlot {
   ws: WebSocket | null;
 }
 
+interface ObserverSlot {
+  name: string;
+  reconnectToken: string;
+  ws: WebSocket | null;
+}
+
 interface RoomInternal {
   roomCode: string;
   roomName: string;
   mode: GameMode;
   phase: GamePhase;
   seats: SeatSlot[];
+  observers: ObserverSlot[];
   match: PureMatchState | null;
   turnDeadline: TurnDeadline | null;
   lastRoundSummary: RoundSummary | null;
@@ -108,9 +115,15 @@ interface RoomInternal {
 
 interface SocketSession {
   roomCode: string;
-  seatIndex: number;
+  seatIndex: number | null;
+  isObserver: boolean;
   reconnectToken: string;
 }
+
+type SeatedSocketSession = SocketSession & {
+  seatIndex: number;
+  isObserver: false;
+};
 
 export interface RoomManagerOptions {
   onMatchComplete?: (match: CompletedMatchInput) => void | Promise<void>;
@@ -222,12 +235,18 @@ export class RoomManager {
     const room = this.rooms.get(session.roomCode);
     if (!room) return;
 
-    const seat = room.seats[session.seatIndex];
-    if (seat && seat.ws === ws) {
-      seat.ws = null;
+    if (session.isObserver || session.seatIndex === null) {
+      room.observers = room.observers.filter((o) => o.ws !== ws);
+    } else {
+      const seat = room.seats[session.seatIndex];
+      if (seat && seat.ws === ws) {
+        seat.ws = null;
+      }
     }
 
-    const anyConnected = room.seats.some((s) => s.ws !== null);
+    const anyConnected =
+      room.seats.some((s) => s.ws !== null) ||
+      room.observers.some((o) => o.ws !== null);
     if (!anyConnected && room.phase === 'lobby') {
       this.clearTimers(room);
       this.rooms.delete(room.roomCode);
@@ -354,6 +373,7 @@ export class RoomManager {
       mode: validMode,
       phase: 'lobby',
       seats,
+      observers: [],
       match: null,
       turnDeadline: null,
       lastRoundSummary: null,
@@ -375,7 +395,12 @@ export class RoomManager {
     };
 
     this.rooms.set(roomCode, room);
-    this.sessions.set(ws, { roomCode, seatIndex: 0, reconnectToken: token });
+    this.sessions.set(ws, {
+      roomCode,
+      seatIndex: 0,
+      isObserver: false,
+      reconnectToken: token,
+    });
 
     this.send(ws, {
       type: 'room_joined',
@@ -408,6 +433,13 @@ export class RoomManager {
         this.attachSocketToSeat(ws, room, existingSeat.seatIndex, reconnectToken);
         return;
       }
+      const existingObserver = room.observers.find(
+        (o) => o.reconnectToken === reconnectToken,
+      );
+      if (existingObserver) {
+        this.attachSocketToObserver(ws, room, existingObserver);
+        return;
+      }
     }
 
     const playerName = this.sanitizeName(rawName, 'Player');
@@ -421,7 +453,29 @@ export class RoomManager {
     }
 
     if (!targetSeat) {
-      this.sendError(ws, 'Room is full.');
+      // Room is full: join as a read-only observer.
+      this.leaveRoom(ws);
+      const token = this.generateToken();
+      room.observers.push({
+        name: playerName,
+        reconnectToken: token,
+        ws,
+      });
+      this.sessions.set(ws, {
+        roomCode,
+        seatIndex: null,
+        isObserver: true,
+        reconnectToken: token,
+      });
+      room.statusMessage = `${playerName} joined as an observer.`;
+      this.send(ws, {
+        type: 'room_joined',
+        roomCode,
+        reconnectToken: token,
+        seatIndex: null,
+        isObserver: true,
+      });
+      this.broadcastState(room);
       return;
     }
 
@@ -439,6 +493,7 @@ export class RoomManager {
     this.sessions.set(ws, {
       roomCode,
       seatIndex: targetSeat.seatIndex,
+      isObserver: false,
       reconnectToken: token,
     });
 
@@ -466,12 +521,42 @@ export class RoomManager {
     }
 
     const seat = room.seats.find((s) => s.reconnectToken === reconnectToken);
-    if (!seat) {
-      this.sendError(ws, 'Could not restore your seat in this room.');
+    if (seat) {
+      this.attachSocketToSeat(ws, room, seat.seatIndex, reconnectToken);
       return;
     }
 
-    this.attachSocketToSeat(ws, room, seat.seatIndex, reconnectToken);
+    const observer = room.observers.find(
+      (o) => o.reconnectToken === reconnectToken,
+    );
+    if (observer) {
+      this.attachSocketToObserver(ws, room, observer);
+      return;
+    }
+
+    this.sendError(ws, 'Could not restore your seat in this room.');
+  }
+
+  private attachSocketToObserver(
+    ws: WebSocket,
+    room: RoomInternal,
+    observer: ObserverSlot,
+  ): void {
+    observer.ws = ws;
+    this.sessions.set(ws, {
+      roomCode: room.roomCode,
+      seatIndex: null,
+      isObserver: true,
+      reconnectToken: observer.reconnectToken,
+    });
+    this.send(ws, {
+      type: 'room_joined',
+      roomCode: room.roomCode,
+      reconnectToken: observer.reconnectToken,
+      seatIndex: null,
+      isObserver: true,
+    });
+    this.broadcastState(room);
   }
 
   private attachSocketToSeat(
@@ -485,6 +570,7 @@ export class RoomManager {
     this.sessions.set(ws, {
       roomCode: room.roomCode,
       seatIndex,
+      isObserver: false,
       reconnectToken: token,
     });
     this.send(ws, {
@@ -1830,9 +1916,21 @@ export class RoomManager {
         });
       }
     }
+    for (const observer of room.observers) {
+      if (observer.ws) {
+        this.send(observer.ws, {
+          type: 'state_update',
+          state: this.buildRoomView(room, null),
+        });
+      }
+    }
   }
 
-  private buildRoomView(room: RoomInternal, viewerSeatIndex: number): RoomView {
+  private buildRoomView(
+    room: RoomInternal,
+    viewerSeatIndex: number | null,
+  ): RoomView {
+    const isObserver = viewerSeatIndex === null;
     const match = room.match;
     const seats: SeatInfo[] = room.seats.map((seat) => {
       const connected = seat.kind === 'bot' ? true : seat.ws !== null;
@@ -1860,9 +1958,11 @@ export class RoomManager {
       };
     });
 
-    const myHand = match ? (match.hands[viewerSeatIndex] ?? []) : [];
+    const myHand =
+      !isObserver && match ? (match.hands[viewerSeatIndex] ?? []) : [];
     const isPaused = Boolean(match?.paused || match?.surrenderState?.paused);
     const canPlay =
+      !isObserver &&
       !isPaused &&
       room.phase === 'playing' &&
       match !== null &&
@@ -1883,6 +1983,8 @@ export class RoomManager {
       dealerSeatIndex: match?.dealerSeatIndex ?? room.mode - 1,
       seats,
       mySeatIndex: viewerSeatIndex,
+      isObserver,
+      observerCount: room.observers.filter((o) => o.ws !== null).length,
       myHand,
       legalCardIds,
       currentTurnSeatIndex:
@@ -1921,7 +2023,7 @@ export class RoomManager {
 
   private requireSession(
     ws: WebSocket,
-  ): { room: RoomInternal; session: SocketSession } | null {
+  ): { room: RoomInternal; session: SeatedSocketSession } | null {
     const session = this.sessions.get(ws);
     if (!session) {
       this.sendError(ws, 'You are not in a room.');
@@ -1933,12 +2035,16 @@ export class RoomManager {
       this.sendError(ws, 'Room no longer exists.');
       return null;
     }
-    return { room, session };
+    if (session.isObserver || session.seatIndex === null) {
+      this.sendError(ws, 'Observers cannot perform player actions.');
+      return null;
+    }
+    return { room, session: session as SeatedSocketSession };
   }
 
   private requireHostInLobby(
     ws: WebSocket,
-  ): { room: RoomInternal; session: SocketSession } | null {
+  ): { room: RoomInternal; session: SeatedSocketSession } | null {
     const ctx = this.requireSession(ws);
     if (!ctx) return null;
     if (!ctx.room.seats[ctx.session.seatIndex].isHost) {

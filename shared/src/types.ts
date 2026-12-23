@@ -146,6 +146,8 @@ export interface RoomView {
   dealerSeatIndex: number;
   seats: SeatInfo[];
   mySeatIndex: number | null;
+  isObserver?: boolean;
+  observerCount?: number;
   myHand: Card[];
   legalCardIds: string[];
   currentTurnSeatIndex: number | null;
@@ -278,7 +280,8 @@ export type ServerMessage =
       type: 'room_joined';
       roomCode: string;
       reconnectToken: string;
-      seatIndex: number;
+      seatIndex: number | null;
+      isObserver?: boolean;
     }
   | {
       type: 'state_update';

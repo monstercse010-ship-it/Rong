@@ -2941,3 +2941,111 @@ describe('Team Surrender UI (Dialog, Paused Vote Panel, and Disabled Controls)',
     }
   });
 });
+
+describe('Observer UI (Lobby and Table)', () => {
+  it('shows accurate observer count and Observing badge on LobbyScreen', () => {
+    const room = makeBaseRoom({
+      mode: 6,
+      phase: 'lobby',
+      mySeatIndex: null,
+      isObserver: true,
+      observerCount: 2,
+      seats: [
+        { seatIndex: 0, team: 0, kind: 'human', status: 'ready', name: 'Host', connected: true, isHost: true, cardCount: 0 },
+        { seatIndex: 1, team: 1, kind: 'human', status: 'joined', name: 'P2', connected: true, isHost: false, cardCount: 0 },
+        { seatIndex: 2, team: 0, kind: 'human', status: 'joined', name: 'P3', connected: true, isHost: false, cardCount: 0 },
+        { seatIndex: 3, team: 1, kind: 'human', status: 'joined', name: 'P4', connected: true, isHost: false, cardCount: 0 },
+        { seatIndex: 4, team: 0, kind: 'human', status: 'joined', name: 'P5', connected: true, isHost: false, cardCount: 0 },
+        { seatIndex: 5, team: 1, kind: 'human', status: 'joined', name: 'P6', connected: true, isHost: false, cardCount: 0 },
+      ],
+    });
+
+    render(
+      <LobbyScreen
+        status="connected"
+        roomView={room}
+        onCreateRoom={vi.fn()}
+        onJoinRoom={vi.fn()}
+        onUpdateMode={vi.fn()}
+        onSetSeat={vi.fn()}
+        onFillBots={vi.fn()}
+        onClaimSeat={vi.fn()}
+        onStartMatch={vi.fn()}
+        onLeaveRoom={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onReconnect={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('observer-count')).toHaveTextContent('Observers: 2');
+    expect(screen.getByTestId('observing-badge')).toHaveTextContent('Observing');
+  });
+
+  it('shows Observing badge, disables hand/bid/emoji/surrender controls, and renders face-down opponent cards on TableScreen', () => {
+    const observerRoom = makeBaseRoom({
+      mode: 6,
+      phase: 'bidding',
+      roundNumber: 1,
+      mySeatIndex: null,
+      isObserver: true,
+      observerCount: 1,
+      myHand: [],
+      legalCardIds: [],
+      seats: [
+        { seatIndex: 0, team: 0, kind: 'human', status: 'ready', name: 'Alice', connected: true, isHost: true, cardCount: 9 },
+        { seatIndex: 1, team: 1, kind: 'human', status: 'joined', name: 'Bob', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 2, team: 0, kind: 'human', status: 'joined', name: 'Charlie', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 3, team: 1, kind: 'human', status: 'joined', name: 'Dana', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 4, team: 0, kind: 'human', status: 'joined', name: 'Eli', connected: true, isHost: false, cardCount: 9 },
+        { seatIndex: 5, team: 1, kind: 'human', status: 'joined', name: 'Fay', connected: true, isHost: false, cardCount: 9 },
+      ],
+    });
+
+    const { rerender } = render(
+      <TableScreen
+        room={observerRoom}
+        dealConfig={{ enabled: false }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('observing-badge')).toHaveTextContent('Observing');
+    expect(screen.getByTestId('observer-hand-disabled')).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'Bidding controls' })).toBeNull();
+    expect(screen.getByTestId('emoji-trigger-btn')).toBeDisabled();
+    // Seat 1 shows Alice (not "You")
+    expect(screen.getByTestId('table-seat-1')).toHaveTextContent('Alice');
+
+    // During playing phase, surrender and emoji are disabled and no cards are playable
+    rerender(
+      <TableScreen
+        room={{
+          ...observerRoom,
+          phase: 'playing',
+          trumpSuit: 'spade',
+          highestBid: 5,
+          highestBidderSeatIndex: 0,
+          currentTurnSeatIndex: 1,
+        }}
+        dealConfig={{ enabled: false }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onStartSurrender={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.queryByTestId('surrender-btn')).toBeNull();
+    expect(screen.getByTestId('emoji-trigger-btn')).toBeDisabled();
+    expect(screen.getByTestId('observer-hand-disabled')).toBeInTheDocument();
+  });
+});

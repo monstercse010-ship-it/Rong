@@ -2910,3 +2910,37 @@ button.table-seat-avatar.is-editable-avatar:hover {
   min-width: 72px;
   min-height: 44px;
 }
+
+.observer-count-pill,
+.observing-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.6rem;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.observer-count-pill {
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: var(--text-secondary);
+}
+
+.observing-badge {
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  color: #bae6fd;
+}
+
+.observer-hand-notice {
+  text-align: center;
+  padding: 0.7rem 1rem;
+  border-radius: 12px;
+  background: rgba(15, 10, 34, 0.72);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
+  font-size: 0.88rem;
+  font-weight: 600;
+}

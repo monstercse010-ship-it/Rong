@@ -208,14 +208,16 @@ function MiniCardIcon() {
 
 function formatStatusLine(
   room: RoomView,
-  mySeatIndex: number,
+  mySeatIndex: number | null,
   secondsLeft: number,
   phaseSecondsLeft: number | null,
 ): string {
   const activeIdx = room.currentTurnSeatIndex;
   const activeSeat = activeIdx !== null ? room.seats[activeIdx] : undefined;
   const activeName =
-    activeIdx === mySeatIndex ? 'You' : (activeSeat?.name ?? 'Player');
+    mySeatIndex !== null && activeIdx === mySeatIndex
+      ? 'You'
+      : (activeSeat?.name ?? 'Player');
 
   if (room.phase === 'number_only_check') {
     const decisionSeatIdx = room.numberOnlySeatIndex ?? room.currentTurnSeatIndex;
@@ -223,7 +225,7 @@ function formatStatusLine(
       decisionSeatIdx !== null && decisionSeatIdx !== undefined
         ? room.seats[decisionSeatIdx]
         : undefined;
-    if (decisionSeatIdx === mySeatIndex) {
+    if (mySeatIndex !== null && decisionSeatIdx === mySeatIndex) {
       return `Number-only hand — decide within ${secondsLeft} s`;
     }
     const targetName = decisionSeat?.name ?? 'Player';
@@ -233,14 +235,17 @@ function formatStatusLine(
     return 'Joker lead, no winner, no score';
   }
   if (room.phase === 'playing' && activeSeat) {
-    return activeIdx === mySeatIndex
+    return mySeatIndex !== null && activeIdx === mySeatIndex
       ? 'Your turn — tap a card to play'
       : `${activeName} is playing...`;
   }
   if (room.phase === 'bidding') {
     const submittedCount = countSeatsSubmitted(room.bidHistory, room.mode);
     const countLabel = `${submittedCount} of ${room.mode} have bid`;
-    const myBid = getSeatBidStatus(room.bidHistory, mySeatIndex);
+    const myBid =
+      mySeatIndex !== null
+        ? getSeatBidStatus(room.bidHistory, mySeatIndex)
+        : null;
     const holdActive =
       room.highestBid !== null &&
       (room.holdUntil != null || room.turnDeadline?.durationMs === HOLD_MS);
@@ -550,9 +555,11 @@ export function TableScreen({
     enabled: dealConfig?.enabled ?? DEFAULT_DEAL_CONFIG.enabled,
   };
 
+  const isObserver = Boolean(room.isObserver || room.mySeatIndex === null);
   const mySeatIndex = room.mySeatIndex ?? 0;
-  const mySeat = room.seats[mySeatIndex];
-  const isMyTurn = room.currentTurnSeatIndex === mySeatIndex;
+  const viewerSeatOrNull = isObserver ? null : mySeatIndex;
+  const mySeat = isObserver ? undefined : room.seats[mySeatIndex];
+  const isMyTurn = !isObserver && room.currentTurnSeatIndex === mySeatIndex;
 
   const arenaRef = useRef<HTMLDivElement | null>(null);
   const [arenaSize, setArenaSize] = useState<{ width: number; height: number }>({
@@ -709,7 +716,8 @@ export function TableScreen({
     myOwnBid,
     hasMySeatPassed,
   );
-  const canBidNow = !isDealing && room.phase === 'bidding' && !hasMySeatPassed;
+  const canBidNow =
+    !isObserver && !isDealing && room.phase === 'bidding' && !hasMySeatPassed;
   const [selectedBid, setSelectedBid] = useState<number | null>(
     validBids[0] ?? null,
   );
@@ -948,6 +956,7 @@ export function TableScreen({
 
     const recentLocal = lastLocalEmojiRef.current;
     if (
+      !isObserver &&
       recentLocal &&
       senderSeatIndex === mySeatIndex &&
       recentLocal.seatIndex === displaySeatIndex &&
@@ -1190,7 +1199,7 @@ export function TableScreen({
     ? `Dealing cards... (${Math.min(effectiveSettled, totalDeckCards)}/${totalDeckCards})`
     : isPaused
       ? `Match paused: surrender vote (${surrenderSecondsLeft}s)`
-      : formatStatusLine(room, mySeatIndex, secondsLeft, phaseSecondsLeft);
+      : formatStatusLine(room, viewerSeatOrNull, secondsLeft, phaseSecondsLeft);
 
   const radius = 21;
   const circumference = 2 * Math.PI * radius;
@@ -1301,6 +1310,16 @@ export function TableScreen({
           </span>
         </div>
 
+        {isObserver && (
+          <span
+            className="observing-badge"
+            data-testid="observing-badge"
+            role="status"
+          >
+            Observing
+          </span>
+        )}
+
         <button
           type="button"
           className="icon-round-btn"
@@ -1375,14 +1394,16 @@ export function TableScreen({
                   className="table-surrender-btn"
                   data-testid="surrender-btn"
                   aria-label="Surrender"
-                  disabled={isDealing || isPaused}
+                  disabled={isObserver || isDealing || isPaused}
                   title={
-                    isPaused
-                      ? 'Surrender vote in progress'
-                      : 'Start team surrender vote'
+                    isObserver
+                      ? 'Observers cannot surrender'
+                      : isPaused
+                        ? 'Surrender vote in progress'
+                        : 'Start team surrender vote'
                   }
                   onClick={() => {
-                    if (isDealing || isPaused) return;
+                    if (isObserver || isDealing || isPaused) return;
                     setSurrenderDialogOpen(true);
                   }}
                 >
@@ -1460,7 +1481,7 @@ export function TableScreen({
           {/* Six (or four) seats clockwise around the oval */}
           {seatOffsets.map((offset) => {
             const seat = room.seats[(mySeatIndex + offset) % room.mode];
-            const isMe = seat.seatIndex === mySeatIndex;
+            const isMe = !isObserver && seat.seatIndex === mySeatIndex;
             const slot = getTableSlot(offset, room.mode);
             const seatBidStatus =
               room.phase === 'bidding'
@@ -1491,7 +1512,8 @@ export function TableScreen({
             const displayName = isMe ? 'You' : seat.name;
             const initial = displayName.trim().charAt(0).toUpperCase() || 'P';
             const seatAvatar = localSeatAvatars[seat.seatIndex] ?? seat.avatar;
-            const canTapEmojiTarget = !isPaused && !isMe && seat.kind !== 'empty';
+            const canTapEmojiTarget =
+              !isObserver && !isPaused && !isMe && seat.kind !== 'empty';
             const canTapAvatar = isMe || canTapEmojiTarget;
             const cardCount = isDealing
               ? (dealtCountsBySeat[seat.seatIndex] ?? 0)
@@ -1641,7 +1663,7 @@ export function TableScreen({
           {(room.phase === 'playing' || room.phase === 'trick_resolution') &&
             displayedTrick.map((play, idx) => {
               const seat = room.seats[play.seatIndex];
-              const isMe = play.seatIndex === mySeatIndex;
+              const isMe = !isObserver && play.seatIndex === mySeatIndex;
               const playOffset =
                 (play.seatIndex - mySeatIndex + room.mode) % room.mode;
               const slot = getTableSlot(playOffset, room.mode);
@@ -1965,10 +1987,16 @@ export function TableScreen({
             className="table-emoji-trigger"
             data-testid="emoji-trigger-btn"
             aria-label="Send emoji to table"
-            title={isPaused ? 'Surrender vote in progress' : 'Send emoji to table'}
-            disabled={isPaused}
+            title={
+              isObserver
+                ? 'Observers cannot send emoji'
+                : isPaused
+                  ? 'Surrender vote in progress'
+                  : 'Send emoji to table'
+            }
+            disabled={isObserver || isPaused}
             onClick={() => {
-              if (isPaused) return;
+              if (isObserver || isPaused) return;
               const now = Date.now();
               if (now - lastEmojiSentAtRef.current < 3000) {
                 setEmojiCooldownMsg('Wait a moment');
@@ -2068,7 +2096,8 @@ export function TableScreen({
                   );
                 })}
             </div>
-            {mySeat?.team === surrenderVote.team &&
+            {!isObserver &&
+              mySeat?.team === surrenderVote.team &&
               mySeat?.kind === 'human' &&
               surrenderVote.votes[mySeatIndex] === 'pending' && (
               <div className="surrender-vote-actions">
@@ -2203,11 +2232,20 @@ export function TableScreen({
           </div>
         )}
 
-        <div
-          key={`hand-rd-${room.roundNumber}`}
-          className={isTwoRowHand ? 'hand-cards-two-rows' : 'hand-cards-single-row'}
-          data-testid={isTwoRowHand ? 'hand-two-rows' : 'hand-single-row'}
-        >
+        {isObserver ? (
+          <div
+            className="observer-hand-notice"
+            data-testid="observer-hand-disabled"
+            aria-label="Observer view"
+          >
+            Observing — face-down cards only
+          </div>
+        ) : (
+          <div
+            key={`hand-rd-${room.roundNumber}`}
+            className={isTwoRowHand ? 'hand-cards-two-rows' : 'hand-cards-single-row'}
+            data-testid={isTwoRowHand ? 'hand-two-rows' : 'hand-single-row'}
+          >
           {handRows.map((rowCards, rowIdx) => (
             <div
               key={`row-${rowIdx}`}
@@ -2254,6 +2292,7 @@ export function TableScreen({
             </div>
           ))}
         </div>
+        )}
       </section>
 
       <AvatarPickerDialog

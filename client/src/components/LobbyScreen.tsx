@@ -125,9 +125,13 @@ export function LobbyScreen({
   };
 
   if (roomView) {
+    const isObserver = Boolean(
+      roomView.isObserver || roomView.mySeatIndex === null,
+    );
+    const observerCount = roomView.observerCount ?? 0;
     const mySeatIndex = roomView.mySeatIndex ?? 0;
-    const mySeat = roomView.seats[mySeatIndex];
-    const isHost = Boolean(mySeat?.isHost);
+    const mySeat = isObserver ? undefined : roomView.seats[mySeatIndex];
+    const isHost = Boolean(!isObserver && mySeat?.isHost);
     const allSeatsFilled = roomView.seats.every(
       (s) => s.kind !== 'empty' && (s.kind === 'bot' || s.connected),
     );
@@ -172,6 +176,20 @@ export function LobbyScreen({
               }}
             >
               <span className="room-code-pill">#{roomView.roomCode}</span>
+              <span
+                className="observer-count-pill"
+                data-testid="observer-count"
+              >
+                Observers: {observerCount}
+              </span>
+              {isObserver && (
+                <span
+                  className="observing-badge"
+                  data-testid="observing-badge"
+                >
+                  Observing
+                </span>
+              )}
               <button
                 type="button"
                 className="btn btn-sm btn-secondary"
@@ -258,7 +276,7 @@ export function LobbyScreen({
             </div>
 
             {orderedSeats.map(({ offset, seat }) => {
-              const isMe = seat.seatIndex === mySeatIndex;
+              const isMe = !isObserver && seat.seatIndex === mySeatIndex;
               const teamLabel = getTeamName(seat.team);
               const slotClass = getOvalSlotClass(offset, roomView.mode);
 
