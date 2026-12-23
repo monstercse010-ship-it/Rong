@@ -16,7 +16,11 @@ import { LobbyScreen } from '../src/components/LobbyScreen';
 import { TableScreen } from '../src/components/TableScreen';
 import { FIXED_EMOJI_LIST } from '../src/constants/emoji';
 import { RoundResultDialog } from '../src/components/Modals';
-import { buildWebSocketUrl, getBackoffDelayMs } from '../src/hooks/useGameSocket';
+import {
+  buildWebSocketUrl,
+  getBackoffDelayMs,
+  sanitizeIncomingRoomView,
+} from '../src/hooks/useGameSocket';
 import {
   JOKER_SOUND_DURATION_SEC,
   JOKER_SOUND_URL,
@@ -3178,5 +3182,78 @@ describe('Access Code UI (Create, Join, Creator-only Lobby Display)', () => {
     const btn = screen.getByTestId('give-seat-observer-btn');
     fireEvent.click(btn);
     expect(onGiveSeatToObserver).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('Client Card Privacy & Sanitization', () => {
+  it('strips unexpected foreign hand fields from incoming RoomView and forces empty hand for observers', () => {
+    const dirtyRoom = {
+      ...makeBaseRoom({
+        phase: 'playing',
+        mySeatIndex: 0,
+        myHand: [{ id: 'spade-A', kind: 'standard', suit: 'spade', rank: 'A' }],
+      }),
+      hands: [[{ id: 'spade-A' }], [{ id: 'heart-K' }]],
+    } as unknown as RoomView;
+    (dirtyRoom.seats[1] as unknown as Record<string, unknown>).hand = [
+      { id: 'heart-K', kind: 'standard', suit: 'heart', rank: 'K' },
+    ];
+
+    const clean = sanitizeIncomingRoomView(dirtyRoom);
+    expect((clean as unknown as Record<string, unknown>).hands).toBeUndefined();
+    expect((clean.seats[1] as unknown as Record<string, unknown>).hand).toBeUndefined();
+    expect(clean.myHand.map((c) => c.id)).toEqual(['spade-A']);
+
+    // Observer view forces empty hand even if payload includes myHand
+    const dirtyObserver = {
+      ...dirtyRoom,
+      isObserver: true,
+      mySeatIndex: null,
+    };
+    const cleanObs = sanitizeIncomingRoomView(dirtyObserver);
+    expect(cleanObs.myHand).toEqual([]);
+    expect(cleanObs.legalCardIds).toEqual([]);
+  });
+
+  it('renders only own hand, renders opponent card-count backs, and ignores unexpected foreign hands on TableScreen', () => {
+    const room = makeBaseRoom({
+      mode: 4,
+      phase: 'playing',
+      roundNumber: 1,
+      mySeatIndex: 0,
+      currentTurnSeatIndex: 0,
+      trumpSuit: 'spade',
+      highestBid: 5,
+      highestBidderSeatIndex: 0,
+      myHand: [{ id: 'spade-A', kind: 'standard', suit: 'spade', rank: 'A' }],
+      seats: [
+        { seatIndex: 0, team: 0, kind: 'human', status: 'joined', name: 'P0', connected: true, isHost: true, cardCount: 1 },
+        { seatIndex: 1, team: 1, kind: 'human', status: 'joined', name: 'P1', connected: true, isHost: false, cardCount: 7 },
+        { seatIndex: 2, team: 0, kind: 'bot', status: 'bot', name: 'Bot 3', connected: true, isHost: false, cardCount: 6 },
+        { seatIndex: 3, team: 1, kind: 'bot', status: 'bot', name: 'Bot 4', connected: true, isHost: false, cardCount: 8 },
+      ],
+    });
+    (room.seats[1] as unknown as Record<string, unknown>).hand = [
+      { id: 'heart-K', kind: 'standard', suit: 'heart', rank: 'K' },
+    ];
+
+    render(
+      <TableScreen
+        room={sanitizeIncomingRoomView(room)}
+        dealConfig={{ enabled: false }}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByRole('button', { name: /A of Spades/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /K of Hearts/i })).toBeNull();
+    expect(screen.getByTestId('table-seat-2')).toHaveTextContent('7');
+    expect(screen.getByTestId('table-seat-3')).toHaveTextContent('6');
+    expect(screen.getByTestId('table-seat-4')).toHaveTextContent('8');
   });
 });

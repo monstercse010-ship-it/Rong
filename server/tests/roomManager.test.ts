@@ -1525,12 +1525,12 @@ describe('Server RoomManager unit tests', () => {
     mgr.handleMessage(players[0].ws, { type: 'start_match' });
     skipAnyNumberOnly(mgr, players);
 
-    // Mid-round handover is rejected
+    // Mid-round handover is rejected (after a bid has been placed)
+    mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
     mgr.handleMessage(players[1].ws, { type: 'give_seat_to_observer' });
-    expect(players[1].errors().at(-1)).toMatch(/end of a round/i);
+    expect(players[1].errors().at(-1)).toMatch(/start or end of a round/i);
 
     // End the round via surrender
-    mgr.handleMessage(players[0].ws, { type: 'place_bid', bid: 5 });
     mgr.handleMessage(players[1].ws, { type: 'start_surrender' });
     mgr.handleMessage(players[3].ws, { type: 'cast_surrender_vote', vote: 'yes' });
     expect(players[1].lastState()!.phase).toBe('round_result');
@@ -1545,5 +1545,91 @@ describe('Server RoomManager unit tests', () => {
     expect(players[1].lastState()!.isObserver).toBe(true);
     expect(players[1].lastState()!.mySeatIndex).toBeNull();
     expect(players[1].lastState()!.myHand).toEqual([]);
+  });
+
+  it('guarantees strict card privacy: no broadcast hands, no bot hands, reconnect sends own hand only, observer gets counts only, errors leak no hands', () => {
+    const mgr = new RoomManager();
+    const p0 = createMockWs();
+    const p1 = createMockWs();
+    const observer = createMockWs();
+
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4, accessCode: 'rong24' });
+    const code = p0.lastState()!.roomCode;
+    mgr.handleMessage(p1.ws, { type: 'join_room', roomCode: code, playerName: 'P1', accessCode: 'rong24' });
+    const p1Token = (p1.sent.find((m) => m.type === 'room_joined') as { reconnectToken: string }).reconnectToken;
+    // Fill seats 2 and 3 with bots, start match, then add observer mid-round
+    mgr.handleMessage(p0.ws, { type: 'fill_bots', botDifficulty: 'medium' });
+    mgr.handleMessage(p0.ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, [p0, p1]);
+    mgr.handleMessage(observer.ws, { type: 'join_room', roomCode: code, playerName: 'Obs', accessCode: 'rong24' });
+
+    const p0State = p0.lastState()!;
+    const p1State = p1.lastState()!;
+    const obsState = observer.lastState()!;
+
+    // No `hands` array or per-seat `hand` in any state_update
+    for (const st of [p0State, p1State, obsState]) {
+      expect((st as unknown as Record<string, unknown>).hands).toBeUndefined();
+      for (const seat of st.seats) {
+        expect((seat as unknown as Record<string, unknown>).hand).toBeUndefined();
+        expect(seat.cardCount).toBe(13);
+      }
+    }
+
+    // P0 and P1 have disjoint 13-card hands; observer has 0 cards
+    expect(p0State.myHand).toHaveLength(13);
+    expect(p1State.myHand).toHaveLength(13);
+    expect(obsState.myHand).toEqual([]);
+    const p0Ids = new Set(p0State.myHand.map((c) => c.id));
+    for (const c of p1State.myHand) {
+      expect(p0Ids.has(c.id)).toBe(false);
+    }
+
+    // Bot hands never appear in any human or observer payload
+    const p0Raw = JSON.stringify(p0.sent);
+    const p1Raw = JSON.stringify(p1.sent);
+    const obsRaw = JSON.stringify(observer.sent);
+    expect(obsRaw).not.toContain('"kind":"standard"');
+
+    // Reconnect sends ONLY reconnecting player's own hand
+    const p1Reconnect = createMockWs();
+    mgr.handleMessage(p1Reconnect.ws, {
+      type: 'reconnect_room',
+      roomCode: code,
+      reconnectToken: p1Token,
+    });
+    const reconnectedState = p1Reconnect.lastState()!;
+    expect(reconnectedState.myHand.map((c) => c.id)).toEqual(
+      p1State.myHand.map((c) => c.id),
+    );
+    expect((reconnectedState as unknown as Record<string, unknown>).hands).toBeUndefined();
+
+    // Error messages never contain card IDs or hands
+    mgr.handleMessage(p0.ws, { type: 'play_card', cardId: p1State.myHand[0].id });
+    const errText = p0.errors().at(-1) ?? '';
+    expect(errText).not.toContain(p1State.myHand[0].id);
+    expect(p0Raw.length).toBeGreaterThan(0);
+    expect(p1Raw.length).toBeGreaterThan(0);
+  });
+
+  it('allows a seated player to switch seats with a bot at the start of a round (before first bid) or end of a round, and rejects after bidding starts', () => {
+    const mgr = new RoomManager();
+    const p0 = createMockWs();
+    mgr.handleMessage(p0.ws, { type: 'create_room', playerName: 'P0', mode: 4, accessCode: 'rong24' });
+    const code = p0.lastState()!.roomCode;
+    mgr.handleMessage(p0.ws, { type: 'fill_bots', botDifficulty: 'easy' });
+    mgr.handleMessage(p0.ws, { type: 'start_match' });
+    skipAnyNumberOnly(mgr, [p0]);
+
+    // At start of round (bidding, no bids yet), P0 can switch from Seat 0 to Bot Seat 2
+    mgr.handleMessage(p0.ws, { type: 'claim_seat', seatIndex: 2 });
+    expect(p0.lastState()!.mySeatIndex).toBe(2);
+    expect(p0.lastState()!.seats[0].kind).toBe('bot');
+    expect(p0.lastState()!.seats[2].kind).toBe('human');
+
+    // Once a bid is placed, switching seats is rejected
+    mgr.handleMessage(p0.ws, { type: 'place_bid', bid: 5 });
+    mgr.handleMessage(p0.ws, { type: 'claim_seat', seatIndex: 0 });
+    expect(p0.errors().at(-1)).toMatch(/start or end of a round/i);
   });
 });

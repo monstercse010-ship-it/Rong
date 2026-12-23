@@ -66,6 +66,30 @@ export interface EmojiReactionEvent {
   sentAtMs: number;
 }
 
+/**
+ * Defense-in-depth client sanitizer: strips any unexpected foreign hand fields
+ * (e.g. `hands` on state or `hand` on individual seats) and forces empty hand
+ * for observers before storing RoomView in client state.
+ */
+export function sanitizeIncomingRoomView(raw: RoomView): RoomView {
+  const { hands: _ignoredHands, ...rest } = raw as RoomView & {
+    hands?: unknown;
+  };
+  const sanitizedSeats = raw.seats.map((seat) => {
+    const { hand: _ignoredSeatHand, ...seatRest } = seat as typeof seat & {
+      hand?: unknown;
+    };
+    return seatRest;
+  });
+  const isObserver = Boolean(raw.isObserver || raw.mySeatIndex === null);
+  return {
+    ...rest,
+    seats: sanitizedSeats,
+    myHand: isObserver ? [] : [...(raw.myHand ?? [])],
+    legalCardIds: isObserver ? [] : [...(raw.legalCardIds ?? [])],
+  };
+}
+
 export function useGameSocket() {
   const wsRef = useRef<WebSocket | null>(null);
   const retryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -146,7 +170,7 @@ export function useGameSocket() {
               } satisfies SavedSession),
             );
           } else if (msg.type === 'state_update') {
-            setRoomView(msg.state);
+            setRoomView(sanitizeIncomingRoomView(msg.state));
           } else if (msg.type === 'emoji_reaction') {
             setLastEmojiReaction({
               kind: msg.kind,

@@ -703,9 +703,11 @@ export function TableScreen({
     return counts;
   }, [isDealing, effectiveSettled, dealSequence, room.mode]);
 
-  const visibleMyHand = isDealing
-    ? room.myHand.slice(0, dealtCountsBySeat[mySeatIndex] ?? 0)
-    : room.myHand;
+  const visibleMyHand = isObserver
+    ? []
+    : isDealing
+      ? room.myHand.slice(0, dealtCountsBySeat[mySeatIndex] ?? 0)
+      : room.myHand;
 
   const myBidStatus = getSeatBidStatus(room.bidHistory, mySeatIndex);
   const myOwnBid =

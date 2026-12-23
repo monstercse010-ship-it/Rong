@@ -763,6 +763,17 @@ export class RoomManager {
     this.broadcastState(room);
   }
 
+  private isRoundBoundary(room: RoomInternal): boolean {
+    if (room.phase === 'lobby' || room.phase === 'round_result') {
+      return true;
+    }
+    return (
+      room.phase === 'bidding' &&
+      (room.match?.bidHistory.length ?? 0) === 0 &&
+      (room.match?.trickNumber ?? 0) === 0
+    );
+  }
+
   private handleGiveSeatToObserver(
     ws: WebSocket,
     observerIndex?: number,
@@ -771,10 +782,10 @@ export class RoomManager {
     if (!ctx) return;
     const { room, session } = ctx;
 
-    if (room.phase !== 'lobby' && room.phase !== 'round_result') {
+    if (!this.isRoundBoundary(room)) {
       this.sendError(
         ws,
-        'Seats can only be handed over in the lobby or at the end of a round.',
+        'Seats can only be handed over at the start or end of a round.',
       );
       return;
     }
@@ -855,8 +866,11 @@ export class RoomManager {
     if (!ctx) return;
     const { room, session } = ctx;
 
-    if (room.phase !== 'lobby') {
-      this.sendError(ws, 'Seats can only be switched in the lobby.');
+    if (!this.isRoundBoundary(room)) {
+      this.sendError(
+        ws,
+        'Seats can only be switched at the start or end of a round.',
+      );
       return;
     }
     if (targetSeatIndex < 0 || targetSeatIndex >= room.mode) {
@@ -877,10 +891,17 @@ export class RoomManager {
     const wasHost = currentSeat.isHost;
     const token = currentSeat.reconnectToken ?? this.generateToken();
 
-    currentSeat.kind = 'empty';
-    currentSeat.botDifficulty = undefined;
-    currentSeat.name = 'Empty Seat';
-    currentSeat.avatar = undefined;
+    if (targetSeat.kind === 'bot') {
+      currentSeat.kind = 'bot';
+      currentSeat.botDifficulty = targetSeat.botDifficulty ?? 'medium';
+      currentSeat.name = targetSeat.name;
+      currentSeat.avatar = targetSeat.avatar;
+    } else {
+      currentSeat.kind = 'empty';
+      currentSeat.botDifficulty = undefined;
+      currentSeat.name = 'Empty Seat';
+      currentSeat.avatar = undefined;
+    }
     currentSeat.isHost = false;
     currentSeat.reconnectToken = null;
     currentSeat.ws = null;
