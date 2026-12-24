@@ -1661,17 +1661,21 @@ dialog::backdrop {
   color: var(--accent-gold);
 }
 
-/* Hand Fan State: legal bright/tappable, illegal dimmed, non-play turns readable */
+/* Hand Fan State: legal bright/tappable, illegal dimmed without transparency bleed, non-play turns 100% solid */
 .hand-cards-fan.is-my-play-turn .rong-card-shell.is-disabled,
 .hand-cards-fan.is-my-play-turn .rong-card-shell:disabled {
-  opacity: 0.42;
-  filter: grayscale(0.25);
+  opacity: 1;
   cursor: not-allowed;
+}
+
+.hand-cards-fan.is-my-play-turn .rong-card-shell.is-disabled .rong-card-svg,
+.hand-cards-fan.is-my-play-turn .rong-card-shell:disabled .rong-card-svg {
+  filter: brightness(0.62) saturate(0.55) drop-shadow(0 0 3px var(--card-edge-glow));
 }
 
 .hand-cards-fan:not(.is-my-play-turn) .rong-card-shell.is-disabled,
 .hand-cards-fan:not(.is-my-play-turn) .rong-card-shell:disabled {
-  opacity: 0.92;
+  opacity: 1;
   cursor: default;
 }
 
