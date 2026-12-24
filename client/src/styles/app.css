@@ -35,7 +35,7 @@ body {
   margin: 0;
   padding: 0;
   min-block-size: 100dvh;
-  background: radial-gradient(circle at 50% 24%, #26184c 0%, #150e31 54%, var(--bg-deep) 100%);
+  background: var(--page-bg, radial-gradient(circle at 50% 24%, #26184c 0%, #150e31 54%, var(--bg-deep) 100%));
   color: var(--text-primary);
   font-family: 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   line-height: 1.4;
@@ -2943,4 +2943,624 @@ button.table-seat-avatar.is-editable-avatar:hover {
   color: #bae6fd;
   font-size: 0.88rem;
   font-weight: 600;
+}
+
+
+/* ==========================================================================
+   Room Themes (Default, Cosmic, Noir, Cyber, Toxic) + Ambient & Card Smoke
+   ========================================================================== */
+
+.panel-box-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+
+.theme-picker-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  z-index: 34;
+}
+
+.table-theme-anchor {
+  position: absolute;
+  inset-inline-end: 6px;
+  inset-block-start: 2px;
+  z-index: 32;
+  display: flex;
+  align-items: center;
+  pointer-events: auto;
+}
+
+.theme-picker-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.42rem;
+  min-block-size: 38px;
+  padding: 0.3rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid var(--ui-pill-border, rgba(167, 139, 250, 0.38));
+  background: var(--ui-pill-bg, rgba(20, 14, 44, 0.88));
+  color: var(--text-primary);
+  font-size: 0.8rem;
+  font-weight: 700;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.42);
+  transition: transform 120ms ease, border-color 120ms ease, background-color 120ms ease;
+}
+
+.theme-picker-btn.is-compact {
+  min-block-size: 40px;
+  min-inline-size: 44px;
+  padding: 0.25rem 0.62rem;
+  font-size: 0.74rem;
+}
+
+.theme-picker-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent-gold);
+}
+
+.theme-swatch-orb {
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 50%;
+  flex: 0 0 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.24);
+}
+
+.theme-picker-btn-current {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.theme-picker-menu {
+  position: absolute;
+  inset-block-start: calc(100% + 0.4rem);
+  z-index: 60;
+  min-inline-size: 224px;
+  max-inline-size: min(86vw, 256px);
+  padding: 0.45rem;
+  border-radius: 14px;
+  background: rgba(14, 12, 28, 0.96);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--ui-pill-border, rgba(167, 139, 250, 0.45));
+  box-shadow: 0 18px 38px rgba(0, 0, 0, 0.7);
+  display: flex;
+  flex-direction: column;
+  gap: 0.28rem;
+}
+
+.theme-picker-menu.align-right {
+  inset-inline-end: 0;
+}
+
+.theme-picker-menu.align-left {
+  inset-inline-start: 0;
+}
+
+.theme-picker-menu-header {
+  padding: 0.2rem 0.45rem 0.3rem;
+  font-size: 0.72rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent-gold);
+  border-block-end: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.theme-option-btn {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  inline-size: 100%;
+  min-block-size: 44px;
+  padding: 0.4rem 0.55rem;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-primary);
+  text-align: start;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+
+.theme-option-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.theme-option-btn.is-selected {
+  background: rgba(245, 185, 66, 0.16);
+  border-color: var(--accent-gold);
+}
+
+.theme-option-swatch {
+  inline-size: 24px;
+  block-size: 24px;
+  border-radius: 50%;
+  flex: 0 0 24px;
+  border: 1.5px solid rgba(255, 255, 255, 0.48);
+  box-shadow: 0 0 10px rgba(0, 0, 0, 0.45);
+}
+
+.theme-option-text {
+  display: flex;
+  flex-direction: column;
+  min-inline-size: 0;
+  flex: 1 1 auto;
+}
+
+.theme-option-name {
+  font-size: 0.84rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.theme-option-sub {
+  font-size: 0.7rem;
+  color: var(--text-muted);
+  line-height: 1.2;
+}
+
+.theme-option-check {
+  font-size: 0.85rem;
+  font-weight: 900;
+  color: var(--accent-gold);
+}
+
+.theme-status-pill {
+  border: 1px solid var(--ui-pill-border, rgba(167, 139, 250, 0.35));
+  color: var(--text-primary);
+}
+
+/* --------------------------------------------------------------------------
+   Theme Palettes
+   -------------------------------------------------------------------------- */
+[data-theme='default'] {
+  --page-bg: radial-gradient(circle at 50% 24%, #26184c 0%, #150e31 54%, #0e081f 100%);
+  --felt-bg: radial-gradient(ellipse at 50% 48%, #211c59 0%, #14103a 58%, #0a0822 100%);
+  --felt-border: #4e1522;
+  --felt-outer-glow: rgba(139, 92, 246, 0.28);
+  --rim-grad-1: #38bdf8;
+  --rim-grad-2: #6366f1;
+  --rim-grad-3: #e879f9;
+  --mandala-stroke-1: #c026d3;
+  --mandala-stroke-2: #ec4899;
+  --center-ring-grad: linear-gradient(135deg, #38bdf8 0%, #6366f1 50%, #e879f9 100%);
+  --center-glow: rgba(139, 92, 246, 0.42);
+  --ui-pill-bg: rgba(24, 15, 48, 0.9);
+  --ui-pill-border: rgba(217, 70, 239, 0.36);
+  --ui-pill-glow: rgba(168, 85, 247, 0.22);
+  --card-smoke-1: rgba(139, 92, 246, 0.42);
+  --card-smoke-2: rgba(56, 189, 248, 0.28);
+  --card-smoke-3: rgba(245, 185, 66, 0.2);
+  --table-smoke-1: rgba(139, 92, 246, 0.2);
+  --table-smoke-2: rgba(56, 189, 248, 0.14);
+}
+
+[data-theme='cosmic'] {
+  --page-bg: radial-gradient(circle at 18% 15%, rgba(168, 85, 247, 0.22) 0%, transparent 40%),
+    radial-gradient(circle at 85% 82%, rgba(251, 191, 36, 0.16) 0%, transparent 42%),
+    radial-gradient(circle at 50% 35%, #241754 0%, #120b34 56%, #070417 100%);
+  --felt-bg: radial-gradient(ellipse at 50% 44%, #312372 0%, #1d144d 54%, #0c0726 100%);
+  --felt-border: #3a2359;
+  --felt-outer-glow: rgba(251, 191, 36, 0.3);
+  --rim-grad-1: #a78bfa;
+  --rim-grad-2: #fbbf24;
+  --rim-grad-3: #c084fc;
+  --center-ring-grad: linear-gradient(135deg, #fbbf24 0%, #a855f7 52%, #f472b6 100%);
+  --center-glow: rgba(251, 191, 36, 0.45);
+  --ui-pill-bg: rgba(22, 16, 54, 0.88);
+  --ui-pill-border: rgba(251, 191, 36, 0.42);
+  --ui-pill-glow: rgba(168, 85, 247, 0.28);
+  --card-smoke-1: rgba(168, 85, 247, 0.56);
+  --card-smoke-2: rgba(251, 191, 36, 0.34);
+  --card-smoke-3: rgba(129, 140, 248, 0.38);
+  --table-smoke-1: rgba(192, 132, 252, 0.24);
+  --table-smoke-2: rgba(251, 191, 36, 0.16);
+}
+
+[data-theme='noir'] {
+  --page-bg: radial-gradient(circle at 75% 15%, rgba(226, 232, 240, 0.12) 0%, transparent 45%),
+    radial-gradient(circle at 50% 35%, #24272d 0%, #121418 58%, #07080a 100%);
+  --felt-bg: radial-gradient(ellipse at 52% 45%, #373b42 0%, #1d2026 56%, #0b0d10 100%);
+  --felt-border: #2b2f36;
+  --felt-outer-glow: rgba(226, 232, 240, 0.24);
+  --rim-grad-1: #e2e8f0;
+  --rim-grad-2: #64748b;
+  --rim-grad-3: #f8fafc;
+  --center-ring-grad: linear-gradient(135deg, #f8fafc 0%, #64748b 50%, #cbd5e1 100%);
+  --center-glow: rgba(226, 232, 240, 0.35);
+  --ui-pill-bg: rgba(18, 20, 24, 0.92);
+  --ui-pill-border: rgba(203, 213, 225, 0.38);
+  --ui-pill-glow: rgba(226, 232, 240, 0.18);
+  --text-muted: #cbd5e1;
+  --card-smoke-1: rgba(226, 232, 240, 0.44);
+  --card-smoke-2: rgba(148, 163, 184, 0.34);
+  --card-smoke-3: rgba(245, 185, 66, 0.18);
+  --table-smoke-1: rgba(226, 232, 240, 0.16);
+  --table-smoke-2: rgba(148, 163, 184, 0.12);
+}
+
+[data-theme='cyber'] {
+  --page-bg: radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.2) 0%, transparent 42%),
+    radial-gradient(circle at 80% 75%, rgba(232, 121, 249, 0.2) 0%, transparent 44%),
+    radial-gradient(circle at 50% 30%, #1c1854 0%, #110d36 58%, #07051a 100%);
+  --felt-bg: radial-gradient(ellipse at 50% 48%, #281b6a 0%, #171044 58%, #0b0726 100%);
+  --felt-border: #3a194a;
+  --felt-outer-glow: rgba(56, 189, 248, 0.34);
+  --rim-grad-1: #22d3ee;
+  --rim-grad-2: #818cf8;
+  --rim-grad-3: #e879f9;
+  --mandala-stroke-1: #38bdf8;
+  --mandala-stroke-2: #e879f9;
+  --center-ring-grad: linear-gradient(135deg, #22d3ee 0%, #818cf8 50%, #e879f9 100%);
+  --center-glow: rgba(56, 189, 248, 0.5);
+  --ui-pill-bg: rgba(16, 14, 48, 0.9);
+  --ui-pill-border: rgba(56, 189, 248, 0.45);
+  --ui-pill-glow: rgba(232, 121, 249, 0.26);
+  --card-smoke-1: rgba(56, 189, 248, 0.54);
+  --card-smoke-2: rgba(232, 121, 249, 0.48);
+  --card-smoke-3: rgba(129, 140, 248, 0.32);
+  --table-smoke-1: rgba(56, 189, 248, 0.24);
+  --table-smoke-2: rgba(232, 121, 249, 0.22);
+}
+
+[data-theme='toxic'] {
+  --page-bg: radial-gradient(circle at 50% 85%, rgba(34, 197, 94, 0.2) 0%, transparent 45%),
+    radial-gradient(circle at 50% 28%, #142a21 0%, #0b1813 56%, #050c09 100%);
+  --felt-bg: radial-gradient(ellipse at 50% 48%, #1b3428 0%, #112119 58%, #08110d 100%);
+  --felt-border: #3d3324;
+  --felt-outer-glow: rgba(34, 197, 94, 0.36);
+  --rim-grad-1: #22c55e;
+  --rim-grad-2: #86efac;
+  --rim-grad-3: #10b981;
+  --center-ring-grad: linear-gradient(135deg, #4ade80 0%, #10b981 52%, #a3e635 100%);
+  --center-glow: rgba(34, 197, 94, 0.5);
+  --ui-pill-bg: rgba(10, 24, 18, 0.9);
+  --ui-pill-border: rgba(74, 222, 128, 0.4);
+  --ui-pill-glow: rgba(34, 197, 94, 0.25);
+  --text-muted: #a7f3d0;
+  --card-smoke-1: rgba(34, 197, 94, 0.65);
+  --card-smoke-2: rgba(74, 222, 128, 0.5);
+  --card-smoke-3: rgba(16, 185, 129, 0.38);
+  --table-smoke-1: rgba(34, 197, 94, 0.26);
+  --table-smoke-2: rgba(74, 222, 128, 0.2);
+}
+
+/* Apply Theme Tokens to Table & Lobby Surfaces */
+.app-shell[data-theme] {
+  background: var(--page-bg);
+}
+
+.lobby-page[data-theme] .lobby-card,
+.table-page[data-theme] .hand-dock {
+  background: var(--ui-pill-bg);
+  border-color: var(--ui-pill-border);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 18px var(--ui-pill-glow);
+}
+
+.table-page[data-theme] .icon-round-btn,
+.table-page[data-theme] .score-capsule,
+.table-page[data-theme] .table-status-line,
+.app-shell[data-theme] .sound-bar-pill {
+  background: var(--ui-pill-bg);
+  border-color: var(--ui-pill-border);
+  box-shadow: 0 0 16px var(--ui-pill-glow), 0 6px 18px rgba(0, 0, 0, 0.42);
+}
+
+.table-page[data-theme='toxic'] .bid-num-btn:not(.btn-primary),
+.table-page[data-theme='toxic'] .bid-confirm-row .btn:not(.btn-primary) {
+  border-color: rgba(74, 222, 128, 0.42);
+  background: linear-gradient(180deg, rgba(20, 48, 36, 0.84) 0%, rgba(10, 26, 20, 0.92) 100%);
+}
+
+.table-page[data-theme='noir'] .bid-num-btn:not(.btn-primary),
+.table-page[data-theme='noir'] .bid-confirm-row .btn:not(.btn-primary) {
+  border-color: rgba(203, 213, 225, 0.36);
+  background: linear-gradient(180deg, rgba(44, 48, 56, 0.85) 0%, rgba(22, 24, 29, 0.92) 100%);
+}
+
+.table-page[data-theme='cyber'] .bid-num-btn:not(.btn-primary),
+.table-page[data-theme='cyber'] .bid-confirm-row .btn:not(.btn-primary) {
+  border-color: rgba(56, 189, 248, 0.52);
+  box-shadow: 0 0 12px rgba(232, 121, 249, 0.2);
+}
+
+.table-page[data-theme] .felt-oval-surface,
+.lobby-page[data-theme] .oval-stage {
+  background: var(--felt-bg);
+}
+
+.table-page[data-theme] .felt-oval-surface {
+  border-color: var(--felt-border);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.12),
+    inset 0 0 54px rgba(0, 0, 0, 0.62),
+    0 0 0 2px rgba(0, 0, 0, 0.65),
+    0 0 36px var(--felt-outer-glow),
+    0 18px 40px rgba(0, 0, 0, 0.65);
+}
+
+.table-page[data-theme] .table-center-circle {
+  background:
+    radial-gradient(circle at 50% 35%, rgba(16, 16, 28, 0.95) 0%, rgba(6, 7, 14, 0.98) 100%) padding-box,
+    var(--center-ring-grad) border-box;
+  box-shadow:
+    inset 0 2px 10px rgba(0, 0, 0, 0.72),
+    0 0 20px var(--center-glow),
+    0 8px 22px rgba(0, 0, 0, 0.55);
+}
+
+.table-page[data-theme='noir'] .rim-clasp {
+  background: linear-gradient(180deg, #f8fafc 0%, #64748b 100%);
+  border-color: #1e293b;
+}
+
+.table-page[data-theme='toxic'] .rim-clasp {
+  background: linear-gradient(180deg, #86efac 0%, #15803d 100%);
+  border-color: #052e16;
+}
+
+/* --------------------------------------------------------------------------
+   Table Ambient Animations (Active Normally in All Themes)
+   -------------------------------------------------------------------------- */
+@keyframes feltAmbientDrift {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 0.72;
+  }
+  50% {
+    transform: scale(1.06) rotate(4deg);
+    opacity: 1;
+  }
+}
+
+@keyframes feltSmokeRise {
+  0% {
+    transform: translateY(10%) translateX(-2%) scale(0.96);
+    opacity: 0.48;
+  }
+  50% {
+    transform: translateY(-6%) translateX(2.5%) scale(1.05);
+    opacity: 0.88;
+  }
+  100% {
+    transform: translateY(10%) translateX(-2%) scale(0.96);
+    opacity: 0.48;
+  }
+}
+
+@keyframes cosmicTwinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@keyframes cyberMandalaPulse {
+  0%,
+  100% {
+    transform: translate(-50%, -50%) scale(0.98) rotate(0deg);
+    opacity: 0.24;
+  }
+  50% {
+    transform: translate(-50%, -50%) scale(1.03) rotate(6deg);
+    opacity: 0.4;
+  }
+}
+
+@keyframes noirBeamPulse {
+  0%,
+  100% {
+    opacity: 0.75;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.felt-theme-ambient,
+.felt-theme-smoke-layer {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.felt-theme-ambient::before {
+  content: '';
+  position: absolute;
+  inset: -15%;
+  background:
+    radial-gradient(circle at 26% 26%, var(--table-smoke-1) 0%, transparent 48%),
+    radial-gradient(circle at 74% 72%, var(--table-smoke-2) 0%, transparent 50%);
+  filter: blur(18px);
+  animation: feltAmbientDrift 9s ease-in-out infinite;
+}
+
+.felt-theme-smoke-layer::before,
+.felt-theme-smoke-layer::after {
+  content: '';
+  position: absolute;
+  inset: -8% 4%;
+  border-radius: 50%;
+  filter: blur(16px);
+  pointer-events: none;
+}
+
+.felt-theme-smoke-layer::before {
+  background:
+    radial-gradient(ellipse at 25% 78%, var(--table-smoke-1) 0%, transparent 42%),
+    radial-gradient(ellipse at 72% 32%, var(--table-smoke-2) 0%, transparent 44%);
+  animation: feltSmokeRise 7.5s ease-in-out infinite;
+}
+
+.felt-theme-smoke-layer::after {
+  background:
+    radial-gradient(ellipse at 65% 80%, var(--table-smoke-2) 0%, transparent 40%),
+    radial-gradient(ellipse at 32% 24%, var(--table-smoke-1) 0%, transparent 40%);
+  animation: feltSmokeRise 10s ease-in-out infinite reverse;
+}
+
+.felt-theme-art {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.felt-cosmic-art circle {
+  animation: cosmicTwinkle 3.8s ease-in-out infinite;
+}
+
+.felt-cosmic-art circle:nth-child(odd) {
+  animation-delay: 1.4s;
+}
+
+.felt-noir-art {
+  animation: noirBeamPulse 6.5s ease-in-out infinite;
+}
+
+.table-page[data-theme='cyber'] .felt-mandala-svg {
+  animation: cyberMandalaPulse 12s ease-in-out infinite;
+}
+
+/* --------------------------------------------------------------------------
+   Compact Theme-Colored Card Smoke ("Dua") Around Every Card
+   -------------------------------------------------------------------------- */
+@keyframes cardSmokeDriftA {
+  0%,
+  100% {
+    transform: translate3d(0, 1px, 0) scale(0.98);
+    opacity: 0.58;
+  }
+  50% {
+    transform: translate3d(-1px, -3.5px, 0) scale(1.04);
+    opacity: 0.92;
+  }
+}
+
+@keyframes cardSmokeDriftB {
+  0%,
+  100% {
+    transform: translate3d(0, 0.5px, 0) scale(1.01);
+    opacity: 0.5;
+  }
+  50% {
+    transform: translate3d(1.5px, -4px, 0) scale(1.06);
+    opacity: 0.85;
+  }
+}
+
+.hand-cards-fan .rong-card-shell {
+  isolation: isolate;
+  overflow: visible;
+}
+
+.hand-cards-fan .rong-card-shell .rong-card-svg {
+  position: relative;
+  z-index: 2;
+  border-radius: 9px;
+}
+
+.hand-cards-fan .rong-card-shell::before,
+.hand-cards-fan .rong-card-shell::after {
+  content: '';
+  position: absolute;
+  inset: -5px -4px -3px -4px;
+  border-radius: 13px;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(4px);
+  will-change: transform, opacity;
+}
+
+.hand-cards-fan .rong-card-shell::before {
+  background:
+    radial-gradient(ellipse at 25% 18%, var(--card-smoke-1) 0%, transparent 62%),
+    radial-gradient(ellipse at 78% 82%, var(--card-smoke-2) 0%, transparent 60%);
+  animation: cardSmokeDriftA 3.2s ease-in-out infinite;
+}
+
+.hand-cards-fan .rong-card-shell::after {
+  inset: -6px -4px -2px -4px;
+  background:
+    radial-gradient(ellipse at 76% 14%, var(--card-smoke-2) 0%, transparent 58%),
+    radial-gradient(ellipse at 22% 84%, var(--card-smoke-3) 0%, transparent 60%);
+  animation: cardSmokeDriftB 3.9s ease-in-out infinite;
+}
+
+.hand-cards-fan .rong-card-shell:nth-child(even)::before {
+  animation-delay: -1.3s;
+}
+
+.hand-cards-fan .rong-card-shell:nth-child(even)::after {
+  animation-delay: -2.1s;
+}
+
+.played-card-smoke-wrap {
+  position: relative;
+  isolation: isolate;
+  overflow: visible;
+}
+
+.played-card-smoke-wrap .played-card-frame {
+  position: relative;
+  z-index: 2;
+}
+
+.played-card-smoke-wrap::before,
+.played-card-smoke-wrap::after {
+  content: '';
+  position: absolute;
+  inset: -6px -5px -4px -5px;
+  border-radius: 13px;
+  pointer-events: none;
+  z-index: 0;
+  filter: blur(4.5px);
+  will-change: transform, opacity;
+}
+
+.played-card-smoke-wrap::before {
+  background:
+    radial-gradient(ellipse at 24% 20%, var(--card-smoke-1) 0%, transparent 62%),
+    radial-gradient(ellipse at 76% 80%, var(--card-smoke-2) 0%, transparent 60%);
+  animation: cardSmokeDriftA 2.9s ease-in-out infinite;
+}
+
+.played-card-smoke-wrap::after {
+  inset: -7px -5px -3px -5px;
+  background:
+    radial-gradient(ellipse at 78% 15%, var(--card-smoke-2) 0%, transparent 58%),
+    radial-gradient(ellipse at 25% 84%, var(--card-smoke-3) 0%, transparent 60%);
+  animation: cardSmokeDriftB 3.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .felt-theme-ambient::before,
+  .felt-theme-smoke-layer::before,
+  .felt-theme-smoke-layer::after,
+  .felt-cosmic-art circle,
+  .felt-noir-art,
+  .table-page[data-theme='cyber'] .felt-mandala-svg,
+  .hand-cards-fan .rong-card-shell::before,
+  .hand-cards-fan .rong-card-shell::after,
+  .played-card-smoke-wrap::before,
+  .played-card-smoke-wrap::after {
+    animation: none;
+  }
 }

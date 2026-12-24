@@ -30,6 +30,7 @@ import {
   getTeamForSeat,
   getTeamName,
   getTotalTricksPerRound,
+  isRoomTheme,
   startPureRound,
   startSurrender,
   type BotDifficulty,
@@ -40,6 +41,7 @@ import {
   type GamePhase,
   type MatchPlayerEntry,
   type PureMatchState,
+  type RoomTheme,
   type RoomView,
   type RoundSummary,
   type SeatInfo,
@@ -72,6 +74,7 @@ interface RoomInternal {
   roomCode: string;
   roomName: string;
   mode: GameMode;
+  theme: RoomTheme;
   phase: GamePhase;
   seats: SeatSlot[];
   observers: ObserverSlot[];
@@ -259,7 +262,14 @@ export class RoomManager {
   handleMessage(ws: WebSocket, msg: ClientMessage): void {
     switch (msg.type) {
       case 'create_room':
-        this.createRoom(ws, msg.playerName, msg.mode, msg.roomName, msg.avatar);
+        this.createRoom(
+          ws,
+          msg.playerName,
+          msg.mode,
+          msg.roomName,
+          msg.avatar,
+          msg.theme,
+        );
         break;
       case 'join_room':
         this.joinRoom(
@@ -273,11 +283,14 @@ export class RoomManager {
       case 'set_avatar':
         this.handleSetAvatar(ws, msg.avatar, msg.seatIndex);
         break;
+      case 'set_theme':
+        this.handleSetTheme(ws, msg.theme);
+        break;
       case 'reconnect_room':
         this.reconnectRoom(ws, msg.roomCode, msg.reconnectToken);
         break;
       case 'update_room_config':
-        this.updateRoomConfig(ws, msg.mode);
+        this.updateRoomConfig(ws, msg.mode, msg.theme);
         break;
       case 'set_seat':
         this.setSeat(ws, msg.seatIndex, msg.kind, msg.name, msg.botDifficulty);
@@ -339,12 +352,14 @@ export class RoomManager {
     mode: GameMode,
     rawRoomName?: string,
     rawAvatar?: string,
+    rawTheme?: unknown,
   ): void {
     this.leaveRoom(ws);
 
     const playerName = this.sanitizeName(rawName, 'Host');
     const roomName = this.sanitizeName(rawRoomName ?? 'Friends Table', 'Friends Table');
     const avatar = this.sanitizeAvatar(rawAvatar);
+    const theme = this.sanitizeTheme(rawTheme);
     const validMode: GameMode = mode === 4 ? 4 : 6;
     const roomCode = this.generateRoomCode();
     const token = this.generateToken();
@@ -377,6 +392,7 @@ export class RoomManager {
       roomCode,
       roomName,
       mode: validMode,
+      theme,
       phase: 'lobby',
       seats,
       observers: [],
@@ -597,10 +613,15 @@ export class RoomManager {
     this.handleDisconnect(ws);
   }
 
-  private updateRoomConfig(ws: WebSocket, mode?: GameMode): void {
+  private updateRoomConfig(
+    ws: WebSocket,
+    mode?: GameMode,
+    theme?: RoomTheme,
+  ): void {
     const ctx = this.requireHostInLobby(ws);
     if (!ctx) return;
     const { room } = ctx;
+    let changed = false;
 
     if (mode !== undefined && (mode === 4 || mode === 6) && mode !== room.mode) {
       const oldSeats = room.seats;
@@ -632,6 +653,21 @@ export class RoomManager {
       room.mode = mode;
       room.seats = newSeats;
       room.statusMessage = `Switched to ${mode}-player mode.`;
+      changed = true;
+    }
+
+    if (theme !== undefined) {
+      if (!isRoomTheme(theme)) {
+        this.sendError(ws, 'Invalid room theme.');
+        return;
+      }
+      if (room.theme !== theme) {
+        room.theme = theme;
+        changed = true;
+      }
+    }
+
+    if (changed) {
       this.broadcastState(room);
     }
   }
@@ -2201,6 +2237,7 @@ export class RoomManager {
       roomCode: room.roomCode,
       roomName: room.roomName,
       mode: room.mode,
+      theme: room.theme,
       localHotseat: false,
       phase: room.phase,
       roundNumber: match?.roundNumber ?? 0,
@@ -2400,6 +2437,29 @@ export class RoomManager {
 
     seat.avatar = this.sanitizeAvatar(rawAvatar);
     this.broadcastState(room);
+  }
+
+  private handleSetTheme(ws: WebSocket, rawTheme: unknown): void {
+    const ctx = this.requireSession(ws);
+    if (!ctx) return;
+    const { room, session } = ctx;
+
+    if (!room.seats[session.seatIndex]?.isHost) {
+      this.sendError(ws, 'Only the host can change the room theme.');
+      return;
+    }
+
+    if (!isRoomTheme(rawTheme)) {
+      this.sendError(ws, 'Invalid room theme.');
+      return;
+    }
+
+    room.theme = rawTheme;
+    this.broadcastState(room);
+  }
+
+  private sanitizeTheme(raw?: unknown): RoomTheme {
+    return isRoomTheme(raw) ? raw : 'default';
   }
 
   private sanitizeAvatar(raw?: string): string | undefined {

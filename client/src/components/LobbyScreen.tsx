@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
-import type { BotDifficulty, GameMode, RoomView, SeatKind } from '@rong/shared';
+import type { BotDifficulty, GameMode, RoomTheme, RoomView, SeatKind } from '@rong/shared';
 import type { ConnectionStatus } from '../hooks/useGameSocket';
 import { AddBotDialog, AvatarPickerDialog } from './Modals';
 import { SeatAvatar } from './SeatAvatar';
+import { ThemePicker } from './ThemePicker';
+import { getRoomThemeMeta } from '../theme/roomThemes';
 import { getTeamName } from '../theme/teams';
 
 export function getOvalSlotClass(offset: number, mode: GameMode): string {
@@ -50,9 +52,17 @@ interface LobbyScreenProps {
   status: ConnectionStatus;
   roomView: RoomView | null;
   myAvatar?: string;
+  preRoomTheme?: RoomTheme;
+  onSelectPreRoomTheme?: (theme: RoomTheme) => void;
   onSelectMyAvatar?: (avatar: string) => void;
   onSetSeatAvatar?: (avatar: string, seatIndex?: number) => void;
-  onCreateRoom: (playerName: string, mode: GameMode, roomName?: string) => void;
+  onSetTheme?: (theme: RoomTheme) => void;
+  onCreateRoom: (
+    playerName: string,
+    mode: GameMode,
+    roomName?: string,
+    theme?: RoomTheme,
+  ) => void;
   onJoinRoom: (roomCode: string, playerName: string) => void;
   onUpdateMode: (mode: GameMode) => void;
   onSetSeat: (
@@ -75,8 +85,11 @@ export function LobbyScreen({
   status,
   roomView,
   myAvatar: myAvatarProp,
+  preRoomTheme,
+  onSelectPreRoomTheme,
   onSelectMyAvatar,
   onSetSeatAvatar,
+  onSetTheme,
   onCreateRoom,
   onJoinRoom,
   onUpdateMode,
@@ -101,7 +114,13 @@ export function LobbyScreen({
   >(null);
   const [localMyAvatar, setLocalMyAvatar] = useState('');
   const [localSeatAvatars, setLocalSeatAvatars] = useState<Record<number, string>>({});
+  const [localCreateTheme, setLocalCreateTheme] = useState<RoomTheme>('default');
   const effectiveMyAvatar = myAvatarProp ?? localMyAvatar;
+  const effectiveCreateTheme = preRoomTheme ?? localCreateTheme;
+  const handleCreateThemeChange = (nextTheme: RoomTheme) => {
+    setLocalCreateTheme(nextTheme);
+    onSelectPreRoomTheme?.(nextTheme);
+  };
   const [friends, setFriends] = useState<FriendInvite[]>(DEFAULT_FRIENDS);
 
   useEffect(() => {
@@ -144,9 +163,10 @@ export function LobbyScreen({
       offset,
       seat: roomView.seats[(mySeatIndex + offset) % roomView.mode],
     }));
+    const activeTheme: RoomTheme = roomView.theme ?? 'default';
 
     return (
-      <main className="lobby-page">
+      <main className="lobby-page" data-theme={activeTheme}>
         <section className="lobby-card" aria-labelledby="room-lobby-title">
           <div className="lobby-hero">
             <div className="lobby-brand-row">
@@ -191,6 +211,21 @@ export function LobbyScreen({
                 >
                   Observing
                 </span>
+              )}
+              {!isHost && (
+                <span
+                  className="hud-pill theme-status-pill"
+                  data-testid="room-theme-badge"
+                >
+                  Theme: {getRoomThemeMeta(activeTheme).name}
+                </span>
+              )}
+              {isHost && (
+                <ThemePicker
+                  activeTheme={activeTheme}
+                  onSelectTheme={(nextTheme) => onSetTheme?.(nextTheme)}
+                  align="right"
+                />
               )}
               <button
                 type="button"
@@ -472,7 +507,7 @@ export function LobbyScreen({
   }
 
   return (
-    <main className="lobby-page">
+    <main className="lobby-page" data-theme={effectiveCreateTheme}>
       <section className="lobby-card" aria-labelledby="welcome-title">
         <div className="lobby-hero">
           <div className="lobby-brand-row">
@@ -558,10 +593,17 @@ export function LobbyScreen({
             className="panel-box"
             onSubmit={(e) => {
               e.preventDefault();
-              onCreateRoom(playerName, mode, roomName);
+              onCreateRoom(playerName, mode, roomName, effectiveCreateTheme);
             }}
           >
-            <h2>Create a Room</h2>
+            <div className="panel-box-header-row">
+              <h2>Create a Room</h2>
+              <ThemePicker
+                activeTheme={effectiveCreateTheme}
+                onSelectTheme={handleCreateThemeChange}
+                align="right"
+              />
+            </div>
 
             <div className="field-group">
               <label htmlFor="room-name-input">Room Name</label>

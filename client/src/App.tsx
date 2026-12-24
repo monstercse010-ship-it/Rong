@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { RoomTheme } from '@rong/shared';
 import { useGameSocket } from './hooks/useGameSocket';
 import { stopJokerSound, unlockJokerAudio } from './audio/jokerSound';
 import {
@@ -32,6 +33,7 @@ export function App() {
     updateMode,
     setSeat,
     setAvatar,
+    setTheme,
     fillBots,
     claimSeat,
     giveSeatToObserver,
@@ -52,6 +54,7 @@ export function App() {
 
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
+  const [preRoomTheme, setPreRoomTheme] = useState<RoomTheme>('default');
   const [myAvatar, setMyAvatar] = useState<string>(() => {
     if (typeof window !== 'undefined') {
       try {
@@ -220,9 +223,16 @@ export function App() {
     roomViewWithAvatars && roomViewWithAvatars.mySeatIndex !== null
       ? roomViewWithAvatars.seats[roomViewWithAvatars.mySeatIndex]
       : null;
+  const activeTheme: RoomTheme = roomViewWithAvatars?.theme ?? preRoomTheme;
+
+  useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.theme = activeTheme;
+    }
+  }, [activeTheme]);
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-theme={activeTheme}>
       {errorMessage && (
         <div role="alert" className="toast-banner">
           {errorMessage}
@@ -243,9 +253,14 @@ export function App() {
             status={status}
             roomView={roomViewWithAvatars}
             myAvatar={myAvatar}
+            preRoomTheme={preRoomTheme}
+            onSelectPreRoomTheme={setPreRoomTheme}
             onSelectMyAvatar={handleSelectMyAvatar}
             onSetSeatAvatar={handleSetSeatAvatar}
-            onCreateRoom={(name, m, rName) => createRoom(name, m, rName, myAvatar || undefined)}
+            onSetTheme={setTheme}
+            onCreateRoom={(name, m, rName, theme) =>
+              createRoom(name, m, rName, myAvatar || undefined, theme ?? preRoomTheme)
+            }
             onJoinRoom={(code, name) => joinRoom(code, name, myAvatar || undefined)}
             onUpdateMode={updateMode}
             onSetSeat={setSeat}
@@ -268,6 +283,7 @@ export function App() {
           lastEmojiReaction={lastEmojiReaction}
           onSendEmoji={sendEmoji}
           onSetSeatAvatar={handleSetSeatAvatar}
+          onSetTheme={setTheme}
           musicVolume={audioPrefs.volume}
           musicMuted={audioPrefs.musicMuted}
           soundMuted={audioPrefs.soundMuted}

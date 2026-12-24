@@ -13,6 +13,7 @@ import {
   roundOutcomeDecided,
   type EmojiKind,
   type GameMode,
+  type RoomTheme,
   type RoomView,
   type Suit,
   type TurnDeadline,
@@ -46,6 +47,7 @@ import {
   SurrenderConfirmDialog,
 } from './Modals';
 import { SoundBar } from './SoundBar';
+import { ThemePicker } from './ThemePicker';
 import { AvatarGraphic } from '../utils/avatars';
 import { FIXED_EMOJI_LIST } from '../constants/emoji';
 import type { EmojiReactionEvent } from '../hooks/useGameSocket';
@@ -471,6 +473,7 @@ interface TableScreenProps {
   onToggleMusicMute?: () => void;
   onToggleSoundMute?: () => void;
   onSetSeatAvatar?: (avatar: string, seatIndex?: number) => void;
+  onSetTheme?: (theme: RoomTheme) => void;
   onSendEmoji?: (kind: EmojiKind, emoji: string, recipientSeatIndex?: number) => void;
   onPlaceBid: (bid: number | 'skip') => void;
   onSelectTrump: (suit: Suit) => void;
@@ -495,6 +498,7 @@ export function TableScreen({
   onToggleMusicMute,
   onToggleSoundMute,
   onSetSeatAvatar,
+  onSetTheme,
   onSendEmoji,
   onPlaceBid,
   onSelectTrump,
@@ -559,7 +563,22 @@ export function TableScreen({
   const mySeatIndex = room.mySeatIndex ?? 0;
   const viewerSeatOrNull = isObserver ? null : mySeatIndex;
   const mySeat = isObserver ? undefined : room.seats[mySeatIndex];
+  const isHost = Boolean(!isObserver && mySeat?.isHost);
   const isMyTurn = !isObserver && room.currentTurnSeatIndex === mySeatIndex;
+  const [localThemeOverride, setLocalThemeOverride] = useState<RoomTheme | null>(null);
+
+  useEffect(() => {
+    setLocalThemeOverride(null);
+  }, [room.theme, room.roomCode]);
+
+  const activeTheme: RoomTheme = localThemeOverride ?? room.theme ?? 'default';
+  const handleSelectTheme = (nextTheme: RoomTheme) => {
+    if (onSetTheme) {
+      onSetTheme(nextTheme);
+    } else {
+      setLocalThemeOverride(nextTheme);
+    }
+  };
 
   const arenaRef = useRef<HTMLDivElement | null>(null);
   const [arenaSize, setArenaSize] = useState<{ width: number; height: number }>({
@@ -1211,7 +1230,8 @@ export function TableScreen({
   return (
     <div
       data-testid="table-screen"
-      className={`table-page ${isMobile ? 'is-mobile' : ''} ${isTwoRowHand ? 'has-two-row-hand' : ''}`}
+      data-theme={activeTheme}
+      className={`table-page theme-${activeTheme} ${isMobile ? 'is-mobile' : ''} ${isTwoRowHand ? 'has-two-row-hand' : ''}`}
     >
       <header className="table-topbar">
         <div className="topbar-menu-wrap">
@@ -1382,6 +1402,16 @@ export function TableScreen({
 
       <main className="table-stage-wrap" aria-label="Card table">
         <div className="felt-oval-arena" ref={arenaRef}>
+          {isHost && (
+            <div className="table-theme-anchor">
+              <ThemePicker
+                activeTheme={activeTheme}
+                onSelectTheme={handleSelectTheme}
+                align="right"
+                compact
+              />
+            </div>
+          )}
           {mySeat?.kind === 'human' &&
             room.highestBid !== null &&
             room.highestBidderSeatIndex !== null &&
@@ -1414,6 +1444,8 @@ export function TableScreen({
               </div>
             )}
           <div className="felt-oval-surface" aria-hidden="true">
+            <div className="felt-theme-ambient" />
+            <div className="felt-theme-smoke-layer" />
             <svg
               className="felt-neon-rim-svg"
               viewBox="0 0 360 440"
@@ -1421,9 +1453,9 @@ export function TableScreen({
             >
               <defs>
                 <linearGradient id="rong-oval-neon" x1="0%" y1="35%" x2="100%" y2="65%">
-                  <stop offset="0%" stopColor="#38bdf8" />
-                  <stop offset="48%" stopColor="#6366f1" />
-                  <stop offset="100%" stopColor="#e879f9" />
+                  <stop offset="0%" stopColor="var(--rim-grad-1, #38bdf8)" />
+                  <stop offset="48%" stopColor="var(--rim-grad-2, #6366f1)" />
+                  <stop offset="100%" stopColor="var(--rim-grad-3, #e879f9)" />
                 </linearGradient>
                 <filter id="rong-neon-glow" x="-15%" y="-15%" width="130%" height="130%">
                   <feGaussianBlur stdDeviation="4" result="blur" />
@@ -1433,7 +1465,7 @@ export function TableScreen({
                   </feMerge>
                 </filter>
               </defs>
-              {/* Glowing cyan-to-magenta neon ring inside the mahogany rim */}
+              {/* Glowing neon ring inside the outer rim */}
               <rect
                 x="6"
                 y="6"
@@ -1449,25 +1481,108 @@ export function TableScreen({
               />
             </svg>
 
-            <svg
-              className="felt-mandala-svg"
-              viewBox="-120 -120 240 240"
-            >
-              <g fill="none" stroke="#c026d3" strokeWidth="1.05" opacity="0.22">
-                <circle r="92" />
-                <circle r="72" strokeDasharray="3 4" />
-                <circle r="52" />
-                {Array.from({ length: 12 }, (_, idx) => {
-                  const deg = idx * 30;
-                  return (
-                    <g key={idx} transform={`rotate(${deg})`}>
-                      <path d="M 0 -28 Q 22 -58 0 -92 Q -22 -58 0 -28 Z" />
-                      <path d="M 0 -18 Q 14 -42 0 -68 Q -14 -42 0 -18 Z" stroke="#ec4899" />
-                    </g>
-                  );
-                })}
-              </g>
-            </svg>
+            {activeTheme === 'cosmic' && (
+              <svg className="felt-theme-art felt-cosmic-art" viewBox="0 0 360 440" preserveAspectRatio="xMidYMid slice">
+                {/* Spiral galaxies & constellations */}
+                <g opacity="0.55" fill="none" stroke="#e9d5ff" strokeWidth="0.9">
+                  <polyline points="58,155 78,136 96,148 112,126" />
+                  <polyline points="246,118 268,136 290,124 304,152" />
+                  <polyline points="82,306 108,292 126,316 146,304" />
+                  <polyline points="232,296 254,316 278,298 292,318" />
+                </g>
+                <g fill="#fef3c7">
+                  <circle cx="58" cy="155" r="2" opacity="0.9" />
+                  <circle cx="78" cy="136" r="1.5" opacity="0.75" />
+                  <circle cx="96" cy="148" r="2.2" opacity="0.9" />
+                  <circle cx="112" cy="126" r="1.4" opacity="0.8" />
+                  <circle cx="246" cy="118" r="1.6" opacity="0.8" />
+                  <circle cx="268" cy="136" r="2.2" opacity="0.95" />
+                  <circle cx="290" cy="124" r="1.5" opacity="0.75" />
+                  <circle cx="304" cy="152" r="2" opacity="0.85" />
+                  <circle cx="82" cy="306" r="1.8" opacity="0.85" />
+                  <circle cx="108" cy="292" r="2.1" opacity="0.95" />
+                  <circle cx="126" cy="316" r="1.4" opacity="0.7" />
+                  <circle cx="254" cy="316" r="2.2" opacity="0.95" />
+                  <circle cx="278" cy="298" r="1.5" opacity="0.8" />
+                  <circle cx="180" cy="72" r="1.8" opacity="0.85" />
+                  <circle cx="142" cy="205" r="1.5" opacity="0.75" />
+                  <circle cx="222" cy="238" r="1.6" opacity="0.8" />
+                </g>
+              </svg>
+            )}
+
+            {activeTheme === 'noir' && (
+              <svg className="felt-theme-art felt-noir-art" viewBox="0 0 360 440" preserveAspectRatio="xMidYMid slice">
+                <defs>
+                  <linearGradient id="noir-beam-grad" x1="85%" y1="5%" x2="25%" y2="85%">
+                    <stop offset="0%" stopColor="#f8fafc" stopOpacity="0.22" />
+                    <stop offset="55%" stopColor="#cbd5e1" stopOpacity="0.08" />
+                    <stop offset="100%" stopColor="#000000" stopOpacity="0" />
+                  </linearGradient>
+                </defs>
+                {/* Dramatic diagonal spotlight & shadow silhouette */}
+                <polygon points="240,12 340,115 150,415 55,340" fill="url(#noir-beam-grad)" />
+                <g opacity="0.46" fill="#050608">
+                  <ellipse cx="142" cy="108" rx="14" ry="16" />
+                  <path d="M114,132 Q142,120 170,134 L182,216 L158,218 L152,292 L134,292 L132,218 L108,216 Z" />
+                  <polygon points="134,292 152,292 222,402 186,416" opacity="0.7" />
+                </g>
+                {/* Filigree side ornaments */}
+                <g fill="none" stroke="rgba(226, 232, 240, 0.34)" strokeWidth="1.2">
+                  <path d="M24,200 Q36,220 24,240 M28,210 Q42,220 28,230" />
+                  <path d="M336,200 Q324,220 336,240 M332,210 Q318,220 332,230" />
+                </g>
+              </svg>
+            )}
+
+            {activeTheme === 'cyber' && (
+              <svg className="felt-theme-art felt-cyber-art" viewBox="0 0 360 440" preserveAspectRatio="none">
+                <g fill="none" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="38,208 24,220 38,232" stroke="#38bdf8" opacity="0.88" />
+                  <polyline points="322,208 336,220 322,232" stroke="#e879f9" opacity="0.88" />
+                </g>
+              </svg>
+            )}
+
+            {activeTheme === 'toxic' && (
+              <svg className="felt-theme-art felt-toxic-art" viewBox="-120 -120 240 240">
+                {/* Biohazard core + subtle weathered cracks */}
+                <g fill="none" stroke="#050b08" strokeWidth="4.2" opacity="0.58">
+                  <circle cx="0" cy="-34" r="24" />
+                  <circle cx="-29" cy="18" r="24" />
+                  <circle cx="29" cy="18" r="24" />
+                  <circle cx="0" cy="0" r="14" stroke="#22c55e" strokeWidth="1.4" opacity="0.4" />
+                </g>
+                <g fill="none" stroke="#040806" strokeWidth="1.4" opacity="0.52" strokeLinecap="round">
+                  <path d="M-108,-68 L-80,-44 L-66,-52 L-48,-28" />
+                  <path d="M106,-52 L76,-38 L62,-18" />
+                  <path d="M-98,54 L-72,42 L-54,60" />
+                  <path d="M98,64 L70,46 L52,58" />
+                </g>
+              </svg>
+            )}
+
+            {(activeTheme === 'default' || activeTheme === 'cyber') && (
+              <svg
+                className="felt-mandala-svg"
+                viewBox="-120 -120 240 240"
+              >
+                <g fill="none" stroke="var(--mandala-stroke-1, #c026d3)" strokeWidth="1.05" opacity="0.28">
+                  <circle r="92" />
+                  <circle r="72" strokeDasharray="3 4" />
+                  <circle r="52" />
+                  {Array.from({ length: 12 }, (_, idx) => {
+                    const deg = idx * 30;
+                    return (
+                      <g key={idx} transform={`rotate(${deg})`}>
+                        <path d="M 0 -28 Q 22 -58 0 -92 Q -22 -58 0 -28 Z" />
+                        <path d="M 0 -18 Q 14 -42 0 -68 Q -14 -42 0 -18 Z" stroke="var(--mandala-stroke-2, #ec4899)" />
+                      </g>
+                    );
+                  })}
+                </g>
+              </svg>
+            )}
 
             {/* Decorative brass/gold rim clasps matching reference */}
             <span className="rim-clasp rim-clasp-n" />
@@ -1685,20 +1800,22 @@ export function TableScreen({
                   data-team={getTeamName(playTeam)}
                   className={`played-trick-card played-slot-${slot} team-${playTeam} ${isLastPlayed ? 'is-last-played' : ''} ${winning ? 'is-winning-card' : ''} ${isJoker ? 'is-joker-card' : ''}`}
                 >
-                  <div
-                    className="played-card-frame"
-                    data-testid={`played-card-frame-${play.seatIndex + 1}`}
-                    style={{ borderColor: playTeamColor }}
-                  >
-                    <Card
-                      face={play.card}
-                      size={isMobile ? 56 : 60}
-                      className={isJoker ? 'is-joker-card' : undefined}
-                      isTrump={
-                        play.card.kind === 'standard' &&
-                        play.card.suit === room.trumpSuit
-                      }
-                    />
+                  <div className="played-card-smoke-wrap">
+                    <div
+                      className="played-card-frame"
+                      data-testid={`played-card-frame-${play.seatIndex + 1}`}
+                      style={{ borderColor: playTeamColor }}
+                    >
+                      <Card
+                        face={play.card}
+                        size={isMobile ? 56 : 60}
+                        className={isJoker ? 'is-joker-card' : undefined}
+                        isTrump={
+                          play.card.kind === 'standard' &&
+                          play.card.suit === room.trumpSuit
+                        }
+                      />
+                    </div>
                   </div>
                   <span className="played-card-nametag">
                     {ownerLabel}

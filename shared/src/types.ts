@@ -1,5 +1,22 @@
 export type GameMode = 4 | 6;
 
+export const ROOM_THEMES = [
+  'default',
+  'cosmic',
+  'noir',
+  'cyber',
+  'toxic',
+] as const;
+
+export type RoomTheme = (typeof ROOM_THEMES)[number];
+
+export function isRoomTheme(value: unknown): value is RoomTheme {
+  return (
+    typeof value === 'string' &&
+    (ROOM_THEMES as readonly string[]).includes(value)
+  );
+}
+
 export type Suit = 'spade' | 'heart' | 'diamond' | 'club';
 
 export type Rank =
@@ -140,6 +157,7 @@ export interface RoomView {
   roomCode: string;
   roomName: string;
   mode: GameMode;
+  theme?: RoomTheme;
   localHotseat: boolean;
   phase: GamePhase;
   roundNumber: number;
@@ -190,6 +208,7 @@ export type ClientMessage =
       mode: GameMode;
       localHotseat?: boolean;
       avatar?: string;
+      theme?: RoomTheme;
     }
   | {
       type: 'join_room';
@@ -204,6 +223,10 @@ export type ClientMessage =
       seatIndex?: number;
     }
   | {
+      type: 'set_theme';
+      theme: RoomTheme;
+    }
+  | {
       type: 'reconnect_room';
       roomCode: string;
       reconnectToken: string;
@@ -211,6 +234,7 @@ export type ClientMessage =
   | {
       type: 'update_room_config';
       mode?: GameMode;
+      theme?: RoomTheme;
     }
   | {
       type: 'set_seat';

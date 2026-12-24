@@ -3194,3 +3194,148 @@ describe('Client Card Privacy & Sanitization', () => {
     expect(onEnterObserverMode).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('Room Theme Picker & Synced Table Themes', () => {
+  it('lets room creator pick any of the 5 themes in LobbyScreen Create Room form', () => {
+    const onCreateRoom = vi.fn();
+    render(
+      <LobbyScreen
+        status="connected"
+        roomView={null}
+        onCreateRoom={onCreateRoom}
+        onJoinRoom={vi.fn()}
+        onUpdateMode={vi.fn()}
+        onSetSeat={vi.fn()}
+        onFillBots={vi.fn()}
+        onClaimSeat={vi.fn()}
+        onStartMatch={vi.fn()}
+        onLeaveRoom={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onReconnect={vi.fn()}
+      />,
+    );
+
+    const pickerBtn = screen.getByTestId('theme-picker-btn');
+    fireEvent.click(pickerBtn);
+
+    const menu = screen.getByTestId('theme-picker-menu');
+    expect(within(menu).getByTestId('theme-option-default')).toBeInTheDocument();
+    expect(within(menu).getByTestId('theme-option-cosmic')).toBeInTheDocument();
+    expect(within(menu).getByTestId('theme-option-noir')).toBeInTheDocument();
+    expect(within(menu).getByTestId('theme-option-cyber')).toBeInTheDocument();
+    expect(within(menu).getByTestId('theme-option-toxic')).toBeInTheDocument();
+
+    fireEvent.click(within(menu).getByTestId('theme-option-toxic'));
+    expect(screen.queryByTestId('theme-picker-menu')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Create Room' }));
+    expect(onCreateRoom).toHaveBeenCalledWith('Player 1', 6, 'Friends Table', 'toxic');
+  });
+
+  it('shows interactive theme button only to host in LobbyScreen and TableScreen, and renders synced theme for everyone', () => {
+    const onSetTheme = vi.fn();
+    const hostLobby = makeBaseRoom({ phase: 'lobby', mySeatIndex: 0, theme: 'cyber' });
+    const { rerender } = render(
+      <LobbyScreen
+        status="connected"
+        roomView={hostLobby}
+        onSetTheme={onSetTheme}
+        onCreateRoom={vi.fn()}
+        onJoinRoom={vi.fn()}
+        onUpdateMode={vi.fn()}
+        onSetSeat={vi.fn()}
+        onFillBots={vi.fn()}
+        onClaimSeat={vi.fn()}
+        onStartMatch={vi.fn()}
+        onLeaveRoom={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onReconnect={vi.fn()}
+      />,
+    );
+
+    fireEvent.click(screen.getByTestId('theme-picker-btn'));
+    fireEvent.click(screen.getByTestId('theme-option-cosmic'));
+    expect(onSetTheme).toHaveBeenCalledWith('cosmic');
+
+    // Non-host in lobby sees active theme badge instead of editable picker
+    const guestLobby = makeBaseRoom({ phase: 'lobby', mySeatIndex: 3, theme: 'cosmic' });
+    rerender(
+      <LobbyScreen
+        status="connected"
+        roomView={guestLobby}
+        onSetTheme={onSetTheme}
+        onCreateRoom={vi.fn()}
+        onJoinRoom={vi.fn()}
+        onUpdateMode={vi.fn()}
+        onSetSeat={vi.fn()}
+        onFillBots={vi.fn()}
+        onClaimSeat={vi.fn()}
+        onStartMatch={vi.fn()}
+        onLeaveRoom={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onReconnect={vi.fn()}
+      />,
+    );
+    expect(screen.queryByTestId('theme-picker-btn')).toBeNull();
+    expect(screen.getByTestId('room-theme-badge')).toHaveTextContent('Cosmic Galaxy');
+
+    // TableScreen: host sees side theme picker and sets toxic theme
+    const handCards = createDeck().slice(0, 9);
+    const hostTable = makeBaseRoom({
+      phase: 'playing',
+      mySeatIndex: 0,
+      theme: 'noir',
+      trumpSuit: 'spade',
+      highestBid: 6,
+      highestBidderSeatIndex: 0,
+      currentTurnSeatIndex: 0,
+      myHand: handCards,
+      legalCardIds: [handCards[0].id],
+      currentTrick: [{ seatIndex: 1, card: handCards[1] }],
+    });
+
+    const { rerender: rerenderTable } = render(
+      <TableScreen
+        room={hostTable}
+        dealConfig={{ enabled: false }}
+        onSetTheme={onSetTheme}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByTestId('table-screen')).toHaveAttribute('data-theme', 'noir');
+    fireEvent.click(screen.getByTestId('theme-picker-btn'));
+    fireEvent.click(screen.getByTestId('theme-option-toxic'));
+    expect(onSetTheme).toHaveBeenCalledWith('toxic');
+
+    // Non-host in TableScreen sees synced toxic theme without the host theme button
+    const guestTable = makeBaseRoom({
+      ...hostTable,
+      mySeatIndex: 3,
+      theme: 'toxic',
+    });
+    rerenderTable(
+      <TableScreen
+        room={guestTable}
+        dealConfig={{ enabled: false }}
+        onSetTheme={onSetTheme}
+        onPlaceBid={vi.fn()}
+        onSelectTrump={vi.fn()}
+        onPlayCard={vi.fn()}
+        onOpenLeaderboard={vi.fn()}
+        onOpenRules={vi.fn()}
+        onLeaveRoom={vi.fn()}
+      />,
+    );
+    expect(screen.getByTestId('table-screen')).toHaveAttribute('data-theme', 'toxic');
+    expect(screen.queryByTestId('theme-picker-btn')).toBeNull();
+  });
+});

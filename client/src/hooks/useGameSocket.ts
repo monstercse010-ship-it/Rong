@@ -4,6 +4,7 @@ import type {
   ClientMessage,
   EmojiKind,
   GameMode,
+  RoomTheme,
   RoomView,
   SeatKind,
   ServerMessage,
@@ -242,8 +243,14 @@ export function useGameSocket() {
   }, []);
 
   const createRoom = useCallback(
-    (playerName: string, mode: GameMode, roomName?: string, avatar?: string) => {
-      send({ type: 'create_room', playerName, mode, roomName, avatar });
+    (
+      playerName: string,
+      mode: GameMode,
+      roomName?: string,
+      avatar?: string,
+      theme?: RoomTheme,
+    ) => {
+      send({ type: 'create_room', playerName, mode, roomName, avatar, theme });
     },
     [send],
   );
@@ -258,6 +265,13 @@ export function useGameSocket() {
   const setAvatar = useCallback(
     (avatar: string, seatIndex?: number) => {
       send({ type: 'set_avatar', avatar, seatIndex });
+    },
+    [send],
+  );
+
+  const setTheme = useCallback(
+    (theme: RoomTheme) => {
+      send({ type: 'set_theme', theme });
     },
     [send],
   );
@@ -386,6 +400,7 @@ export function useGameSocket() {
     updateMode,
     setSeat,
     setAvatar,
+    setTheme,
     fillBots,
     claimSeat,
     giveSeatToObserver,
