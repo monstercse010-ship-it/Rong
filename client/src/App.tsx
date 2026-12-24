@@ -195,11 +195,19 @@ export function App() {
     }
   };
 
+  const mySeatRaw =
+    roomView && roomView.mySeatIndex !== null
+      ? roomView.seats[roomView.mySeatIndex]
+      : null;
+  const resolvedRoomTheme: RoomTheme =
+    roomView?.theme ?? (mySeatRaw?.isHost ? preRoomTheme : 'default');
+
   const roomViewWithAvatars =
     roomView === null
       ? null
       : {
           ...roomView,
+          theme: resolvedRoomTheme,
           seats: roomView.seats.map((seat) => {
             const override = localSeatAvatars[seat.seatIndex];
             const effectiveAvatar =
@@ -259,7 +267,10 @@ export function App() {
             onCreateRoom={(name, m, rName, theme) =>
               createRoom(name, m, rName, myAvatar || undefined, theme ?? preRoomTheme)
             }
-            onJoinRoom={(code, name) => joinRoom(code, name, myAvatar || undefined)}
+            onJoinRoom={(code, name) => {
+              setPreRoomTheme('default');
+              joinRoom(code, name, myAvatar || undefined);
+            }}
             onUpdateMode={updateMode}
             onSetSeat={setSeat}
             onFillBots={fillBots}

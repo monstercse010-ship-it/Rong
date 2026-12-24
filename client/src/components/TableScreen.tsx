@@ -1447,6 +1447,43 @@ export function TableScreen({
             <div className="felt-theme-ambient" />
             <div className="felt-theme-smoke-layer" />
             <svg
+              className="felt-smoke-plumes-svg"
+              viewBox="0 0 360 440"
+              preserveAspectRatio="none"
+            >
+              <defs>
+                <filter id="rong-smoke-blur" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="5.5" />
+                </filter>
+              </defs>
+              <g filter="url(#rong-smoke-blur)" fill="none" strokeLinecap="round">
+                <path
+                  className="smoke-plume smoke-plume-1"
+                  d="M92,340 C76,302 114,274 96,236 C82,208 106,184 94,158"
+                  stroke="var(--table-smoke-stroke-1, rgba(139, 92, 246, 0.35))"
+                  strokeWidth="12"
+                />
+                <path
+                  className="smoke-plume smoke-plume-2"
+                  d="M268,346 C284,306 244,278 262,240 C276,210 250,182 264,152"
+                  stroke="var(--table-smoke-stroke-2, rgba(56, 189, 248, 0.3))"
+                  strokeWidth="12"
+                />
+                <path
+                  className="smoke-plume smoke-plume-3"
+                  d="M128,176 C112,146 144,122 126,90 C114,68 134,50 124,34"
+                  stroke="var(--table-smoke-stroke-2, rgba(56, 189, 248, 0.28))"
+                  strokeWidth="10"
+                />
+                <path
+                  className="smoke-plume smoke-plume-4"
+                  d="M232,172 C248,142 216,118 234,86 C246,64 226,48 236,34"
+                  stroke="var(--table-smoke-stroke-1, rgba(139, 92, 246, 0.32))"
+                  strokeWidth="10"
+                />
+              </g>
+            </svg>
+            <svg
               className="felt-neon-rim-svg"
               viewBox="0 0 360 440"
               preserveAspectRatio="none"
@@ -1458,7 +1495,7 @@ export function TableScreen({
                   <stop offset="100%" stopColor="var(--rim-grad-3, #e879f9)" />
                 </linearGradient>
                 <filter id="rong-neon-glow" x="-15%" y="-15%" width="130%" height="130%">
-                  <feGaussianBlur stdDeviation="4" result="blur" />
+                  <feGaussianBlur stdDeviation="4.5" result="blur" />
                   <feMerge>
                     <feMergeNode in="blur" />
                     <feMergeNode in="SourceGraphic" />
@@ -1475,46 +1512,45 @@ export function TableScreen({
                 ry="174"
                 fill="none"
                 stroke="url(#rong-oval-neon)"
-                strokeWidth="3.5"
+                strokeWidth="3.8"
                 filter="url(#rong-neon-glow)"
-                opacity="0.92"
+                opacity="0.96"
               />
             </svg>
 
             {activeTheme === 'cosmic' && (
               <svg className="felt-theme-art felt-cosmic-art" viewBox="0 0 360 440" preserveAspectRatio="xMidYMid slice">
-                {/* Spiral nebula ribbons & star constellations */}
                 <defs>
                   <radialGradient id="cosmic-nebula-glow" cx="52%" cy="46%" r="48%">
-                    <stop offset="0%" stopColor="#a855f7" stopOpacity="0.28" />
-                    <stop offset="52%" stopColor="#38bdf8" stopOpacity="0.14" />
+                    <stop offset="0%" stopColor="#a855f7" stopOpacity="0.34" />
+                    <stop offset="52%" stopColor="#38bdf8" stopOpacity="0.16" />
                     <stop offset="100%" stopColor="#0f0726" stopOpacity="0" />
                   </radialGradient>
                 </defs>
-                <ellipse cx="180" cy="215" rx="145" ry="165" fill="url(#cosmic-nebula-glow)" />
-                <g opacity="0.62" fill="none" stroke="#e9d5ff" strokeWidth="0.95">
+                <ellipse cx="180" cy="215" rx="150" ry="175" fill="url(#cosmic-nebula-glow)" />
+                <g opacity="0.72" fill="none" stroke="#e9d5ff" strokeWidth="1.05">
                   <polyline points="56,155 78,134 96,148 114,124" />
                   <polyline points="244,118 268,136 290,124 306,152" />
                   <polyline points="80,308 108,292 126,318 148,304" />
                   <polyline points="230,296 254,316 278,298 294,318" />
                 </g>
                 <g fill="#fef3c7">
-                  <circle cx="56" cy="155" r="2.2" opacity="0.92" />
-                  <circle cx="78" cy="134" r="1.6" opacity="0.8" />
-                  <circle cx="96" cy="148" r="2.4" opacity="0.95" />
-                  <circle cx="114" cy="124" r="1.5" opacity="0.82" />
-                  <circle cx="244" cy="118" r="1.7" opacity="0.85" />
-                  <circle cx="268" cy="136" r="2.4" opacity="0.95" />
-                  <circle cx="290" cy="124" r="1.6" opacity="0.78" />
-                  <circle cx="306" cy="152" r="2.1" opacity="0.9" />
-                  <circle cx="80" cy="308" r="1.9" opacity="0.88" />
-                  <circle cx="108" cy="292" r="2.3" opacity="0.95" />
-                  <circle cx="126" cy="318" r="1.5" opacity="0.76" />
-                  <circle cx="254" cy="316" r="2.4" opacity="0.95" />
-                  <circle cx="278" cy="298" r="1.6" opacity="0.84" />
-                  <circle cx="180" cy="70" r="2.1" opacity="0.9" />
-                  <circle cx="142" cy="205" r="1.7" opacity="0.8" />
-                  <circle cx="222" cy="238" r="1.8" opacity="0.85" />
+                  <circle cx="56" cy="155" r="2.4" opacity="0.95" />
+                  <circle cx="78" cy="134" r="1.8" opacity="0.82" />
+                  <circle cx="96" cy="148" r="2.6" opacity="0.96" />
+                  <circle cx="114" cy="124" r="1.6" opacity="0.85" />
+                  <circle cx="244" cy="118" r="1.8" opacity="0.88" />
+                  <circle cx="268" cy="136" r="2.5" opacity="0.96" />
+                  <circle cx="290" cy="124" r="1.7" opacity="0.8" />
+                  <circle cx="306" cy="152" r="2.2" opacity="0.92" />
+                  <circle cx="80" cy="308" r="2" opacity="0.9" />
+                  <circle cx="108" cy="292" r="2.4" opacity="0.96" />
+                  <circle cx="126" cy="318" r="1.6" opacity="0.78" />
+                  <circle cx="254" cy="316" r="2.5" opacity="0.96" />
+                  <circle cx="278" cy="298" r="1.7" opacity="0.86" />
+                  <circle cx="180" cy="70" r="2.2" opacity="0.92" />
+                  <circle cx="142" cy="205" r="1.8" opacity="0.82" />
+                  <circle cx="222" cy="238" r="1.9" opacity="0.88" />
                 </g>
               </svg>
             )}
@@ -1523,20 +1559,18 @@ export function TableScreen({
               <svg className="felt-theme-art felt-noir-art" viewBox="0 0 360 440" preserveAspectRatio="xMidYMid slice">
                 <defs>
                   <linearGradient id="noir-beam-grad" x1="88%" y1="4%" x2="22%" y2="88%">
-                    <stop offset="0%" stopColor="#f8fafc" stopOpacity="0.26" />
-                    <stop offset="52%" stopColor="#cbd5e1" stopOpacity="0.09" />
+                    <stop offset="0%" stopColor="#f8fafc" stopOpacity="0.32" />
+                    <stop offset="52%" stopColor="#cbd5e1" stopOpacity="0.12" />
                     <stop offset="100%" stopColor="#000000" stopOpacity="0" />
                   </linearGradient>
                 </defs>
-                {/* Dramatic diagonal spotlight & shadow silhouette */}
                 <polygon points="245,8 345,115 150,420 50,342" fill="url(#noir-beam-grad)" />
-                <g opacity="0.54" fill="#040507">
+                <g opacity="0.62" fill="#040507">
                   <ellipse cx="140" cy="108" rx="14" ry="16" />
                   <path d="M112,132 Q140,120 168,134 L180,216 L156,218 L150,292 L132,292 L130,218 L106,216 Z" />
-                  <polygon points="132,292 150,292 225,408 186,422" opacity="0.72" />
+                  <polygon points="132,292 150,292 225,408 186,422" opacity="0.78" />
                 </g>
-                {/* Victorian filigree side & top/bottom ornaments */}
-                <g fill="none" stroke="rgba(226, 232, 240, 0.42)" strokeWidth="1.2">
+                <g fill="none" stroke="rgba(226, 232, 240, 0.48)" strokeWidth="1.3">
                   <path d="M22,196 Q38,220 22,244 M27,208 Q44,220 27,232" />
                   <path d="M338,196 Q322,220 338,244 M333,208 Q316,220 333,232" />
                   <path d="M158,28 Q180,40 202,28 M158,412 Q180,400 202,412" />
@@ -1546,27 +1580,35 @@ export function TableScreen({
 
             {activeTheme === 'cyber' && (
               <svg className="felt-theme-art felt-cyber-art" viewBox="0 0 360 440" preserveAspectRatio="none">
-                <g fill="none" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="40,206 24,220 40,234" stroke="#38bdf8" opacity="0.92" />
-                  <polyline points="320,206 336,220 320,234" stroke="#e879f9" opacity="0.92" />
+                <g fill="none" strokeWidth="3.2" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline className="cyber-chevron-l" points="40,206 24,220 40,234" stroke="#38bdf8" opacity="0.95" />
+                  <polyline className="cyber-chevron-r" points="320,206 336,220 320,234" stroke="#e879f9" opacity="0.95" />
                 </g>
               </svg>
             )}
 
             {activeTheme === 'toxic' && (
-              <svg className="felt-theme-art felt-toxic-art" viewBox="-120 -120 240 240">
-                {/* Biohazard core + weathered stone cracks */}
-                <g fill="none" stroke="#040906" strokeWidth="4.6" opacity="0.68">
-                  <circle cx="0" cy="-34" r="24" />
-                  <circle cx="-29" cy="18" r="24" />
-                  <circle cx="29" cy="18" r="24" />
-                  <circle cx="0" cy="0" r="14" stroke="#22c55e" strokeWidth="1.6" opacity="0.48" />
+              <svg className="felt-theme-art felt-toxic-art" viewBox="-140 -140 280 280">
+                {/* Large authentic biohazard emblem visible around center Bid ring */}
+                <g className="toxic-biohazard-emblem">
+                  <g fill="none" stroke="#030705" strokeWidth="14" opacity="0.62">
+                    <circle cx="0" cy="-48" r="38" />
+                    <circle cx="-41.5" cy="24" r="38" />
+                    <circle cx="41.5" cy="24" r="38" />
+                  </g>
+                  <g fill="none" stroke="rgba(74, 222, 128, 0.28)" strokeWidth="2.4">
+                    <circle cx="0" cy="-48" r="38" />
+                    <circle cx="-41.5" cy="24" r="38" />
+                    <circle cx="41.5" cy="24" r="38" />
+                    <circle cx="0" cy="0" r="56" strokeDasharray="10 14" />
+                  </g>
                 </g>
-                <g fill="none" stroke="#030705" strokeWidth="1.6" opacity="0.58" strokeLinecap="round">
-                  <path d="M-108,-68 L-80,-44 L-66,-52 L-48,-28" />
-                  <path d="M106,-52 L76,-38 L62,-18" />
-                  <path d="M-98,54 L-72,42 L-54,60" />
-                  <path d="M98,64 L70,46 L52,58" />
+                {/* Surface cracks radiating from bezel */}
+                <g fill="none" stroke="#020504" strokeWidth="2.2" opacity="0.72" strokeLinecap="round">
+                  <path d="M-126,-78 L-94,-52 L-76,-60 L-56,-34" />
+                  <path d="M124,-62 L92,-44 L74,-22" />
+                  <path d="M-118,64 L-84,48 L-62,68" />
+                  <path d="M116,74 L84,52 L64,66" />
                 </g>
               </svg>
             )}
