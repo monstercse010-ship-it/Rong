@@ -1567,7 +1567,7 @@ describe('Server RoomManager unit tests', () => {
     expect(p0.lastState()!.seats[2].name).toBe('P1');
   });
 
-  it('lets the host pick a room theme on create or via set_theme, syncs it to all players and observers, and blocks non-hosts', () => {
+  it('sets room theme on create_room, syncs it to all players and observers, and defaults invalid themes to default', () => {
     const mgr = new RoomManager();
     const host = createMockWs();
     const guest = createMockWs();
@@ -1577,9 +1577,9 @@ describe('Server RoomManager unit tests', () => {
       type: 'create_room',
       playerName: 'Host',
       mode: 4,
-      theme: 'cosmic',
+      theme: 'toxic',
     });
-    expect(host.lastState()!.theme).toBe('cosmic');
+    expect(host.lastState()!.theme).toBe('toxic');
     const code = host.lastState()!.roomCode;
 
     mgr.handleMessage(guest.ws, {
@@ -1587,19 +1587,9 @@ describe('Server RoomManager unit tests', () => {
       roomCode: code,
       playerName: 'Guest',
     });
-    expect(guest.lastState()!.theme).toBe('cosmic');
+    expect(guest.lastState()!.theme).toBe('toxic');
 
-    // Non-host cannot change theme
-    mgr.handleMessage(guest.ws, { type: 'set_theme', theme: 'toxic' });
-    expect(guest.errors().at(-1)).toMatch(/only the host/i);
-    expect(host.lastState()!.theme).toBe('cosmic');
-
-    // Host switches theme in lobby -> both host and guest receive updated theme
-    mgr.handleMessage(host.ws, { type: 'set_theme', theme: 'noir' });
-    expect(host.lastState()!.theme).toBe('noir');
-    expect(guest.lastState()!.theme).toBe('noir');
-
-    // Start match and add observer, then host changes theme during active match
+    // Start match and add observer -> theme remains synced across all participants
     mgr.handleMessage(host.ws, { type: 'fill_bots', botDifficulty: 'easy' });
     mgr.handleMessage(host.ws, { type: 'start_match' });
     mgr.handleMessage(observer.ws, {
@@ -1607,16 +1597,18 @@ describe('Server RoomManager unit tests', () => {
       roomCode: code,
       playerName: 'Watcher',
     });
-    expect(observer.lastState()!.theme).toBe('noir');
-
-    mgr.handleMessage(host.ws, { type: 'set_theme', theme: 'toxic' });
     expect(host.lastState()!.theme).toBe('toxic');
     expect(guest.lastState()!.theme).toBe('toxic');
     expect(observer.lastState()!.theme).toBe('toxic');
 
-    // Invalid theme is rejected
-    mgr.handleMessage(host.ws, { type: 'set_theme', theme: 'invalid-theme' as never });
-    expect(host.errors().at(-1)).toMatch(/invalid room theme/i);
-    expect(host.lastState()!.theme).toBe('toxic');
+    // Invalid theme at room creation falls back to default
+    const host2 = createMockWs();
+    mgr.handleMessage(host2.ws, {
+      type: 'create_room',
+      playerName: 'Host2',
+      mode: 4,
+      theme: 'unknown-theme' as never,
+    });
+    expect(host2.lastState()!.theme).toBe('default');
   });
 });

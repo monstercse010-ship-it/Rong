@@ -269,13 +269,6 @@ export function useGameSocket() {
     [send],
   );
 
-  const setTheme = useCallback(
-    (theme: RoomTheme) => {
-      send({ type: 'set_theme', theme });
-    },
-    [send],
-  );
-
   const updateMode = useCallback(
     (mode: GameMode) => {
       send({ type: 'update_room_config', mode });
@@ -400,7 +393,6 @@ export function useGameSocket() {
     updateMode,
     setSeat,
     setAvatar,
-    setTheme,
     fillBots,
     claimSeat,
     giveSeatToObserver,

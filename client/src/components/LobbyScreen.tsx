@@ -4,7 +4,6 @@ import type { ConnectionStatus } from '../hooks/useGameSocket';
 import { AddBotDialog, AvatarPickerDialog } from './Modals';
 import { SeatAvatar } from './SeatAvatar';
 import { ThemePicker } from './ThemePicker';
-import { getRoomThemeMeta } from '../theme/roomThemes';
 import { getTeamName } from '../theme/teams';
 
 export function getOvalSlotClass(offset: number, mode: GameMode): string {
@@ -56,7 +55,6 @@ interface LobbyScreenProps {
   onSelectPreRoomTheme?: (theme: RoomTheme) => void;
   onSelectMyAvatar?: (avatar: string) => void;
   onSetSeatAvatar?: (avatar: string, seatIndex?: number) => void;
-  onSetTheme?: (theme: RoomTheme) => void;
   onCreateRoom: (
     playerName: string,
     mode: GameMode,
@@ -89,7 +87,6 @@ export function LobbyScreen({
   onSelectPreRoomTheme,
   onSelectMyAvatar,
   onSetSeatAvatar,
-  onSetTheme,
   onCreateRoom,
   onJoinRoom,
   onUpdateMode,
@@ -211,21 +208,6 @@ export function LobbyScreen({
                 >
                   Observing
                 </span>
-              )}
-              {!isHost && (
-                <span
-                  className="hud-pill theme-status-pill"
-                  data-testid="room-theme-badge"
-                >
-                  Theme: {getRoomThemeMeta(activeTheme).name}
-                </span>
-              )}
-              {isHost && (
-                <ThemePicker
-                  activeTheme={activeTheme}
-                  onSelectTheme={(nextTheme) => onSetTheme?.(nextTheme)}
-                  align="right"
-                />
               )}
               <button
                 type="button"

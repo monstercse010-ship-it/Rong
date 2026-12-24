@@ -123,4 +123,11 @@ describe('<Card /> and <CardBack /> SVG components', () => {
     expect(patternStroke).toHaveAttribute('stroke', '#e5b95c');
     expect(screen.getByRole('img', { name: 'Face-down card back' })).toBeInTheDocument();
   });
+
+  it('renders <CardBack /> with theme-matched colors for toxic theme', () => {
+    const { container } = render(<CardBack size="sm" theme="toxic" />);
+    const pattern = container.querySelector('pattern');
+    expect(pattern?.querySelector('rect')).toHaveAttribute('fill', '#064e3b');
+    expect(pattern?.querySelector('path')).toHaveAttribute('stroke', '#4ade80');
+  });
 });

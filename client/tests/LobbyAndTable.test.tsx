@@ -3233,14 +3233,12 @@ describe('Room Theme Picker & Synced Table Themes', () => {
     expect(onCreateRoom).toHaveBeenCalledWith('Player 1', 6, 'Friends Table', 'toxic');
   });
 
-  it('shows interactive theme button only to host in LobbyScreen and TableScreen, and renders synced theme for everyone', () => {
-    const onSetTheme = vi.fn();
+  it('shows theme picker only in Create Room and applies synced room theme in LobbyScreen and TableScreen without in-room/in-match theme buttons', () => {
     const hostLobby = makeBaseRoom({ phase: 'lobby', mySeatIndex: 0, theme: 'cyber' });
     const { rerender } = render(
       <LobbyScreen
         status="connected"
         roomView={hostLobby}
-        onSetTheme={onSetTheme}
         onCreateRoom={vi.fn()}
         onJoinRoom={vi.fn()}
         onUpdateMode={vi.fn()}
@@ -3255,17 +3253,14 @@ describe('Room Theme Picker & Synced Table Themes', () => {
       />,
     );
 
-    fireEvent.click(screen.getByTestId('theme-picker-btn'));
-    fireEvent.click(screen.getByTestId('theme-option-cosmic'));
-    expect(onSetTheme).toHaveBeenCalledWith('cosmic');
+    expect(screen.queryByTestId('theme-picker-btn')).toBeNull();
+    expect(document.querySelector('[data-theme="cyber"]')).toBeInTheDocument();
 
-    // Non-host in lobby sees active theme badge instead of editable picker
     const guestLobby = makeBaseRoom({ phase: 'lobby', mySeatIndex: 3, theme: 'cosmic' });
     rerender(
       <LobbyScreen
         status="connected"
         roomView={guestLobby}
-        onSetTheme={onSetTheme}
         onCreateRoom={vi.fn()}
         onJoinRoom={vi.fn()}
         onUpdateMode={vi.fn()}
@@ -3280,9 +3275,8 @@ describe('Room Theme Picker & Synced Table Themes', () => {
       />,
     );
     expect(screen.queryByTestId('theme-picker-btn')).toBeNull();
-    expect(screen.getByTestId('room-theme-badge')).toHaveTextContent('Cosmic Galaxy');
+    expect(document.querySelector('[data-theme="cosmic"]')).toBeInTheDocument();
 
-    // TableScreen: host sees side theme picker and sets toxic theme
     const handCards = createDeck().slice(0, 9);
     const hostTable = makeBaseRoom({
       phase: 'playing',
@@ -3301,7 +3295,6 @@ describe('Room Theme Picker & Synced Table Themes', () => {
       <TableScreen
         room={hostTable}
         dealConfig={{ enabled: false }}
-        onSetTheme={onSetTheme}
         onPlaceBid={vi.fn()}
         onSelectTrump={vi.fn()}
         onPlayCard={vi.fn()}
@@ -3312,11 +3305,8 @@ describe('Room Theme Picker & Synced Table Themes', () => {
     );
 
     expect(screen.getByTestId('table-screen')).toHaveAttribute('data-theme', 'noir');
-    fireEvent.click(screen.getByTestId('theme-picker-btn'));
-    fireEvent.click(screen.getByTestId('theme-option-toxic'));
-    expect(onSetTheme).toHaveBeenCalledWith('toxic');
+    expect(screen.queryByTestId('theme-picker-btn')).toBeNull();
 
-    // Non-host in TableScreen sees synced toxic theme without the host theme button
     const guestTable = makeBaseRoom({
       ...hostTable,
       mySeatIndex: 3,
@@ -3326,7 +3316,6 @@ describe('Room Theme Picker & Synced Table Themes', () => {
       <TableScreen
         room={guestTable}
         dealConfig={{ enabled: false }}
-        onSetTheme={onSetTheme}
         onPlaceBid={vi.fn()}
         onSelectTrump={vi.fn()}
         onPlayCard={vi.fn()}

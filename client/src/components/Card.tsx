@@ -1,5 +1,5 @@
 import { useId, type CSSProperties } from 'react';
-import type { Card as CardModel, Rank, Suit } from '@rong/shared';
+import type { Card as CardModel, Rank, RoomTheme, Suit } from '@rong/shared';
 
 export type CardSize = 'xs' | 'sm' | 'md' | 'lg' | number;
 
@@ -680,13 +680,51 @@ function StandardCardBody({ rank, suit }: { rank: Rank; suit: Suit }) {
 
 export interface CardBackProps {
   size?: CardSize;
+  theme?: RoomTheme;
   className?: string;
   style?: CSSProperties;
   label?: string;
 }
 
+const CARD_BACK_PALETTES: Record<
+  RoomTheme,
+  { panel: string; innerDiamond: string; accent: string; edge: string }
+> = {
+  default: {
+    panel: '#991b1b',
+    innerDiamond: '#7f1d1d',
+    accent: '#e5b95c',
+    edge: '#d5d0c5',
+  },
+  cosmic: {
+    panel: '#2e1065',
+    innerDiamond: '#1e1b4b',
+    accent: '#fbbf24',
+    edge: '#c4b5fd',
+  },
+  noir: {
+    panel: '#18181b',
+    innerDiamond: '#27272a',
+    accent: '#e2e8f0',
+    edge: '#cbd5e1',
+  },
+  cyber: {
+    panel: '#1e1b4b',
+    innerDiamond: '#312e81',
+    accent: '#38bdf8',
+    edge: '#a5b4fc',
+  },
+  toxic: {
+    panel: '#064e3b',
+    innerDiamond: '#052e16',
+    accent: '#4ade80',
+    edge: '#86efac',
+  },
+};
+
 export function CardBack({
   size = 'md',
+  theme = 'default',
   className = '',
   style,
   label = 'Face-down card back',
@@ -694,7 +732,8 @@ export function CardBack({
   const rawId = useId();
   const patternId = `rong-back-${rawId.replace(/:/g, '')}`;
   const widthPx = typeof size === 'number' ? size : SIZE_PX[size];
-  const gold = '#e5b95c';
+  const palette = CARD_BACK_PALETTES[theme] ?? CARD_BACK_PALETTES.default;
+  const gold = palette.accent;
 
   return (
     <div
@@ -716,7 +755,7 @@ export function CardBack({
             height="10"
             patternUnits="userSpaceOnUse"
           >
-            <rect width="10" height="10" fill="#991b1b" />
+            <rect width="10" height="10" fill={palette.panel} />
             <path
               d="M0 5 L5 0 L10 5 L5 10 Z"
               fill="none"
@@ -753,11 +792,11 @@ export function CardBack({
           height="138"
           rx="9"
           fill="#ffffff"
-          stroke="#d5d0c5"
+          stroke={palette.edge}
           strokeWidth="1.5"
         />
 
-        {/* Red panel with gold repeating line pattern */}
+        {/* Panel with themed accent repeating line pattern */}
         <rect
           x="7"
           y="7"
@@ -769,7 +808,7 @@ export function CardBack({
           strokeWidth="1.5"
         />
 
-        {/* Bordered inner gold line frame */}
+        {/* Bordered inner line frame */}
         <rect
           x="11"
           y="11"
@@ -812,7 +851,7 @@ export function CardBack({
         {/* Inner diamond frame */}
         <polygon
           points="50,24 81,70 50,116 19,70"
-          fill="#7f1d1d"
+          fill={palette.innerDiamond}
           fillOpacity="0.58"
           stroke={gold}
           strokeWidth="1.25"
@@ -830,7 +869,7 @@ export function CardBack({
           cx="50"
           cy="70"
           r="14.5"
-          fill="#991b1b"
+          fill={palette.panel}
           stroke={gold}
           strokeWidth="1.35"
         />
@@ -844,7 +883,7 @@ export function CardBack({
           opacity="0.88"
         />
         <SuitPath suit="spade" color={gold} x={50} y={70} scale={1.18} />
-        <SuitPath suit="spade" color="#991b1b" x={50} y={70} scale={0.58} />
+        <SuitPath suit="spade" color={palette.panel} x={50} y={70} scale={0.58} />
       </svg>
     </div>
   );

@@ -47,7 +47,6 @@ import {
   SurrenderConfirmDialog,
 } from './Modals';
 import { SoundBar } from './SoundBar';
-import { ThemePicker } from './ThemePicker';
 import { AvatarGraphic } from '../utils/avatars';
 import { FIXED_EMOJI_LIST } from '../constants/emoji';
 import type { EmojiReactionEvent } from '../hooks/useGameSocket';
@@ -199,11 +198,18 @@ function MiniCardIcon() {
         width="10"
         height="14"
         rx="2"
-        fill="#f8fafc"
+        fill="var(--mini-card-outer, #f8fafc)"
         stroke="currentColor"
         strokeWidth="1.2"
       />
-      <rect x="3" y="3" width="6" height="10" rx="1" fill="#b91c1c" />
+      <rect
+        x="3"
+        y="3"
+        width="6"
+        height="10"
+        rx="1"
+        fill="var(--mini-card-fill, #b91c1c)"
+      />
     </svg>
   );
 }
@@ -473,7 +479,6 @@ interface TableScreenProps {
   onToggleMusicMute?: () => void;
   onToggleSoundMute?: () => void;
   onSetSeatAvatar?: (avatar: string, seatIndex?: number) => void;
-  onSetTheme?: (theme: RoomTheme) => void;
   onSendEmoji?: (kind: EmojiKind, emoji: string, recipientSeatIndex?: number) => void;
   onPlaceBid: (bid: number | 'skip') => void;
   onSelectTrump: (suit: Suit) => void;
@@ -498,7 +503,6 @@ export function TableScreen({
   onToggleMusicMute,
   onToggleSoundMute,
   onSetSeatAvatar,
-  onSetTheme,
   onSendEmoji,
   onPlaceBid,
   onSelectTrump,
@@ -563,22 +567,8 @@ export function TableScreen({
   const mySeatIndex = room.mySeatIndex ?? 0;
   const viewerSeatOrNull = isObserver ? null : mySeatIndex;
   const mySeat = isObserver ? undefined : room.seats[mySeatIndex];
-  const isHost = Boolean(!isObserver && mySeat?.isHost);
   const isMyTurn = !isObserver && room.currentTurnSeatIndex === mySeatIndex;
-  const [localThemeOverride, setLocalThemeOverride] = useState<RoomTheme | null>(null);
-
-  useEffect(() => {
-    setLocalThemeOverride(null);
-  }, [room.theme, room.roomCode]);
-
-  const activeTheme: RoomTheme = localThemeOverride ?? room.theme ?? 'default';
-  const handleSelectTheme = (nextTheme: RoomTheme) => {
-    if (onSetTheme) {
-      onSetTheme(nextTheme);
-    } else {
-      setLocalThemeOverride(nextTheme);
-    }
-  };
+  const activeTheme: RoomTheme = room.theme ?? 'default';
 
   const arenaRef = useRef<HTMLDivElement | null>(null);
   const [arenaSize, setArenaSize] = useState<{ width: number; height: number }>({
@@ -1401,17 +1391,27 @@ export function TableScreen({
       </div>
 
       <main className="table-stage-wrap" aria-label="Card table">
+        {activeTheme === 'cosmic' && (
+          <div className="table-backdrop-cosmic" aria-hidden="true">
+            <svg className="cosmic-galaxy-orb cosmic-galaxy-tl" viewBox="0 0 120 120">
+              <defs>
+                <radialGradient id="galaxy-core-1" cx="50%" cy="50%" r="50%">
+                  <stop offset="0%" stopColor="#fef3c7" stopOpacity="0.95" />
+                  <stop offset="35%" stopColor="#c084fc" stopOpacity="0.65" />
+                  <stop offset="75%" stopColor="#4338ca" stopOpacity="0.25" />
+                  <stop offset="100%" stopColor="#0e081f" stopOpacity="0" />
+                </radialGradient>
+              </defs>
+              <ellipse cx="60" cy="60" rx="52" ry="26" transform="rotate(-24 60 60)" fill="url(#galaxy-core-1)" />
+              <ellipse cx="60" cy="60" rx="34" ry="14" transform="rotate(-24 60 60)" fill="none" stroke="rgba(254, 243, 199, 0.35)" strokeWidth="1.2" />
+            </svg>
+            <svg className="cosmic-galaxy-orb cosmic-galaxy-br" viewBox="0 0 120 120">
+              <ellipse cx="60" cy="60" rx="52" ry="26" transform="rotate(24 60 60)" fill="url(#galaxy-core-1)" />
+              <ellipse cx="60" cy="60" rx="34" ry="14" transform="rotate(24 60 60)" fill="none" stroke="rgba(254, 243, 199, 0.35)" strokeWidth="1.2" />
+            </svg>
+          </div>
+        )}
         <div className="felt-oval-arena" ref={arenaRef}>
-          {isHost && (
-            <div className="table-theme-anchor">
-              <ThemePicker
-                activeTheme={activeTheme}
-                onSelectTheme={handleSelectTheme}
-                align="right"
-                compact
-              />
-            </div>
-          )}
           {mySeat?.kind === 'human' &&
             room.highestBid !== null &&
             room.highestBidderSeatIndex !== null &&
@@ -1483,30 +1483,38 @@ export function TableScreen({
 
             {activeTheme === 'cosmic' && (
               <svg className="felt-theme-art felt-cosmic-art" viewBox="0 0 360 440" preserveAspectRatio="xMidYMid slice">
-                {/* Spiral galaxies & constellations */}
-                <g opacity="0.55" fill="none" stroke="#e9d5ff" strokeWidth="0.9">
-                  <polyline points="58,155 78,136 96,148 112,126" />
-                  <polyline points="246,118 268,136 290,124 304,152" />
-                  <polyline points="82,306 108,292 126,316 146,304" />
-                  <polyline points="232,296 254,316 278,298 292,318" />
+                {/* Spiral nebula ribbons & star constellations */}
+                <defs>
+                  <radialGradient id="cosmic-nebula-glow" cx="52%" cy="46%" r="48%">
+                    <stop offset="0%" stopColor="#a855f7" stopOpacity="0.28" />
+                    <stop offset="52%" stopColor="#38bdf8" stopOpacity="0.14" />
+                    <stop offset="100%" stopColor="#0f0726" stopOpacity="0" />
+                  </radialGradient>
+                </defs>
+                <ellipse cx="180" cy="215" rx="145" ry="165" fill="url(#cosmic-nebula-glow)" />
+                <g opacity="0.62" fill="none" stroke="#e9d5ff" strokeWidth="0.95">
+                  <polyline points="56,155 78,134 96,148 114,124" />
+                  <polyline points="244,118 268,136 290,124 306,152" />
+                  <polyline points="80,308 108,292 126,318 148,304" />
+                  <polyline points="230,296 254,316 278,298 294,318" />
                 </g>
                 <g fill="#fef3c7">
-                  <circle cx="58" cy="155" r="2" opacity="0.9" />
-                  <circle cx="78" cy="136" r="1.5" opacity="0.75" />
-                  <circle cx="96" cy="148" r="2.2" opacity="0.9" />
-                  <circle cx="112" cy="126" r="1.4" opacity="0.8" />
-                  <circle cx="246" cy="118" r="1.6" opacity="0.8" />
-                  <circle cx="268" cy="136" r="2.2" opacity="0.95" />
-                  <circle cx="290" cy="124" r="1.5" opacity="0.75" />
-                  <circle cx="304" cy="152" r="2" opacity="0.85" />
-                  <circle cx="82" cy="306" r="1.8" opacity="0.85" />
-                  <circle cx="108" cy="292" r="2.1" opacity="0.95" />
-                  <circle cx="126" cy="316" r="1.4" opacity="0.7" />
-                  <circle cx="254" cy="316" r="2.2" opacity="0.95" />
-                  <circle cx="278" cy="298" r="1.5" opacity="0.8" />
-                  <circle cx="180" cy="72" r="1.8" opacity="0.85" />
-                  <circle cx="142" cy="205" r="1.5" opacity="0.75" />
-                  <circle cx="222" cy="238" r="1.6" opacity="0.8" />
+                  <circle cx="56" cy="155" r="2.2" opacity="0.92" />
+                  <circle cx="78" cy="134" r="1.6" opacity="0.8" />
+                  <circle cx="96" cy="148" r="2.4" opacity="0.95" />
+                  <circle cx="114" cy="124" r="1.5" opacity="0.82" />
+                  <circle cx="244" cy="118" r="1.7" opacity="0.85" />
+                  <circle cx="268" cy="136" r="2.4" opacity="0.95" />
+                  <circle cx="290" cy="124" r="1.6" opacity="0.78" />
+                  <circle cx="306" cy="152" r="2.1" opacity="0.9" />
+                  <circle cx="80" cy="308" r="1.9" opacity="0.88" />
+                  <circle cx="108" cy="292" r="2.3" opacity="0.95" />
+                  <circle cx="126" cy="318" r="1.5" opacity="0.76" />
+                  <circle cx="254" cy="316" r="2.4" opacity="0.95" />
+                  <circle cx="278" cy="298" r="1.6" opacity="0.84" />
+                  <circle cx="180" cy="70" r="2.1" opacity="0.9" />
+                  <circle cx="142" cy="205" r="1.7" opacity="0.8" />
+                  <circle cx="222" cy="238" r="1.8" opacity="0.85" />
                 </g>
               </svg>
             )}
@@ -1514,46 +1522,47 @@ export function TableScreen({
             {activeTheme === 'noir' && (
               <svg className="felt-theme-art felt-noir-art" viewBox="0 0 360 440" preserveAspectRatio="xMidYMid slice">
                 <defs>
-                  <linearGradient id="noir-beam-grad" x1="85%" y1="5%" x2="25%" y2="85%">
-                    <stop offset="0%" stopColor="#f8fafc" stopOpacity="0.22" />
-                    <stop offset="55%" stopColor="#cbd5e1" stopOpacity="0.08" />
+                  <linearGradient id="noir-beam-grad" x1="88%" y1="4%" x2="22%" y2="88%">
+                    <stop offset="0%" stopColor="#f8fafc" stopOpacity="0.26" />
+                    <stop offset="52%" stopColor="#cbd5e1" stopOpacity="0.09" />
                     <stop offset="100%" stopColor="#000000" stopOpacity="0" />
                   </linearGradient>
                 </defs>
                 {/* Dramatic diagonal spotlight & shadow silhouette */}
-                <polygon points="240,12 340,115 150,415 55,340" fill="url(#noir-beam-grad)" />
-                <g opacity="0.46" fill="#050608">
-                  <ellipse cx="142" cy="108" rx="14" ry="16" />
-                  <path d="M114,132 Q142,120 170,134 L182,216 L158,218 L152,292 L134,292 L132,218 L108,216 Z" />
-                  <polygon points="134,292 152,292 222,402 186,416" opacity="0.7" />
+                <polygon points="245,8 345,115 150,420 50,342" fill="url(#noir-beam-grad)" />
+                <g opacity="0.54" fill="#040507">
+                  <ellipse cx="140" cy="108" rx="14" ry="16" />
+                  <path d="M112,132 Q140,120 168,134 L180,216 L156,218 L150,292 L132,292 L130,218 L106,216 Z" />
+                  <polygon points="132,292 150,292 225,408 186,422" opacity="0.72" />
                 </g>
-                {/* Filigree side ornaments */}
-                <g fill="none" stroke="rgba(226, 232, 240, 0.34)" strokeWidth="1.2">
-                  <path d="M24,200 Q36,220 24,240 M28,210 Q42,220 28,230" />
-                  <path d="M336,200 Q324,220 336,240 M332,210 Q318,220 332,230" />
+                {/* Victorian filigree side & top/bottom ornaments */}
+                <g fill="none" stroke="rgba(226, 232, 240, 0.42)" strokeWidth="1.2">
+                  <path d="M22,196 Q38,220 22,244 M27,208 Q44,220 27,232" />
+                  <path d="M338,196 Q322,220 338,244 M333,208 Q316,220 333,232" />
+                  <path d="M158,28 Q180,40 202,28 M158,412 Q180,400 202,412" />
                 </g>
               </svg>
             )}
 
             {activeTheme === 'cyber' && (
               <svg className="felt-theme-art felt-cyber-art" viewBox="0 0 360 440" preserveAspectRatio="none">
-                <g fill="none" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
-                  <polyline points="38,208 24,220 38,232" stroke="#38bdf8" opacity="0.88" />
-                  <polyline points="322,208 336,220 322,232" stroke="#e879f9" opacity="0.88" />
+                <g fill="none" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+                  <polyline points="40,206 24,220 40,234" stroke="#38bdf8" opacity="0.92" />
+                  <polyline points="320,206 336,220 320,234" stroke="#e879f9" opacity="0.92" />
                 </g>
               </svg>
             )}
 
             {activeTheme === 'toxic' && (
               <svg className="felt-theme-art felt-toxic-art" viewBox="-120 -120 240 240">
-                {/* Biohazard core + subtle weathered cracks */}
-                <g fill="none" stroke="#050b08" strokeWidth="4.2" opacity="0.58">
+                {/* Biohazard core + weathered stone cracks */}
+                <g fill="none" stroke="#040906" strokeWidth="4.6" opacity="0.68">
                   <circle cx="0" cy="-34" r="24" />
                   <circle cx="-29" cy="18" r="24" />
                   <circle cx="29" cy="18" r="24" />
-                  <circle cx="0" cy="0" r="14" stroke="#22c55e" strokeWidth="1.4" opacity="0.4" />
+                  <circle cx="0" cy="0" r="14" stroke="#22c55e" strokeWidth="1.6" opacity="0.48" />
                 </g>
-                <g fill="none" stroke="#040806" strokeWidth="1.4" opacity="0.52" strokeLinecap="round">
+                <g fill="none" stroke="#030705" strokeWidth="1.6" opacity="0.58" strokeLinecap="round">
                   <path d="M-108,-68 L-80,-44 L-66,-52 L-48,-28" />
                   <path d="M106,-52 L76,-38 L62,-18" />
                   <path d="M-98,54 L-72,42 L-54,60" />
@@ -1909,7 +1918,7 @@ export function TableScreen({
                       }}
                     >
                       {layerIdx === deckLayers - 1 ? (
-                        <CardBack size={isMobile ? 52 : 64} />
+                        <CardBack size={isMobile ? 52 : 64} theme={activeTheme} />
                       ) : (
                         <div className="deck-edge-slice" />
                       )}
@@ -1952,7 +1961,7 @@ export function TableScreen({
                     className="dealing-flight-card"
                     style={flightStyle}
                   >
-                    <CardBack size={isMobile ? 42 : 52} />
+                    <CardBack size={isMobile ? 42 : 52} theme={activeTheme} />
                   </div>
                 );
               })}

@@ -223,10 +223,6 @@ export type ClientMessage =
       seatIndex?: number;
     }
   | {
-      type: 'set_theme';
-      theme: RoomTheme;
-    }
-  | {
       type: 'reconnect_room';
       roomCode: string;
       reconnectToken: string;
@@ -234,7 +230,6 @@ export type ClientMessage =
   | {
       type: 'update_room_config';
       mode?: GameMode;
-      theme?: RoomTheme;
     }
   | {
       type: 'set_seat';

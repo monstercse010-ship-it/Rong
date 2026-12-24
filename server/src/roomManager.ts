@@ -283,14 +283,11 @@ export class RoomManager {
       case 'set_avatar':
         this.handleSetAvatar(ws, msg.avatar, msg.seatIndex);
         break;
-      case 'set_theme':
-        this.handleSetTheme(ws, msg.theme);
-        break;
       case 'reconnect_room':
         this.reconnectRoom(ws, msg.roomCode, msg.reconnectToken);
         break;
       case 'update_room_config':
-        this.updateRoomConfig(ws, msg.mode, msg.theme);
+        this.updateRoomConfig(ws, msg.mode);
         break;
       case 'set_seat':
         this.setSeat(ws, msg.seatIndex, msg.kind, msg.name, msg.botDifficulty);
@@ -613,15 +610,10 @@ export class RoomManager {
     this.handleDisconnect(ws);
   }
 
-  private updateRoomConfig(
-    ws: WebSocket,
-    mode?: GameMode,
-    theme?: RoomTheme,
-  ): void {
+  private updateRoomConfig(ws: WebSocket, mode?: GameMode): void {
     const ctx = this.requireHostInLobby(ws);
     if (!ctx) return;
     const { room } = ctx;
-    let changed = false;
 
     if (mode !== undefined && (mode === 4 || mode === 6) && mode !== room.mode) {
       const oldSeats = room.seats;
@@ -653,21 +645,6 @@ export class RoomManager {
       room.mode = mode;
       room.seats = newSeats;
       room.statusMessage = `Switched to ${mode}-player mode.`;
-      changed = true;
-    }
-
-    if (theme !== undefined) {
-      if (!isRoomTheme(theme)) {
-        this.sendError(ws, 'Invalid room theme.');
-        return;
-      }
-      if (room.theme !== theme) {
-        room.theme = theme;
-        changed = true;
-      }
-    }
-
-    if (changed) {
       this.broadcastState(room);
     }
   }
@@ -2436,25 +2413,6 @@ export class RoomManager {
     }
 
     seat.avatar = this.sanitizeAvatar(rawAvatar);
-    this.broadcastState(room);
-  }
-
-  private handleSetTheme(ws: WebSocket, rawTheme: unknown): void {
-    const ctx = this.requireSession(ws);
-    if (!ctx) return;
-    const { room, session } = ctx;
-
-    if (!room.seats[session.seatIndex]?.isHost) {
-      this.sendError(ws, 'Only the host can change the room theme.');
-      return;
-    }
-
-    if (!isRoomTheme(rawTheme)) {
-      this.sendError(ws, 'Invalid room theme.');
-      return;
-    }
-
-    room.theme = rawTheme;
     this.broadcastState(room);
   }
 

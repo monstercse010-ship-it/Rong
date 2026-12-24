@@ -33,7 +33,6 @@ export function App() {
     updateMode,
     setSeat,
     setAvatar,
-    setTheme,
     fillBots,
     claimSeat,
     giveSeatToObserver,
@@ -257,7 +256,6 @@ export function App() {
             onSelectPreRoomTheme={setPreRoomTheme}
             onSelectMyAvatar={handleSelectMyAvatar}
             onSetSeatAvatar={handleSetSeatAvatar}
-            onSetTheme={setTheme}
             onCreateRoom={(name, m, rName, theme) =>
               createRoom(name, m, rName, myAvatar || undefined, theme ?? preRoomTheme)
             }
@@ -283,7 +281,6 @@ export function App() {
           lastEmojiReaction={lastEmojiReaction}
           onSendEmoji={sendEmoji}
           onSetSeatAvatar={handleSetSeatAvatar}
-          onSetTheme={setTheme}
           musicVolume={audioPrefs.volume}
           musicMuted={audioPrefs.musicMuted}
           soundMuted={audioPrefs.soundMuted}

@@ -2965,16 +2965,6 @@ button.table-seat-avatar.is-editable-avatar:hover {
   z-index: 34;
 }
 
-.table-theme-anchor {
-  position: absolute;
-  inset-inline-end: 6px;
-  inset-block-start: 2px;
-  z-index: 32;
-  display: flex;
-  align-items: center;
-  pointer-events: auto;
-}
-
 .theme-picker-btn {
   display: inline-flex;
   align-items: center;
@@ -3118,7 +3108,7 @@ button.table-seat-avatar.is-editable-avatar:hover {
 }
 
 /* --------------------------------------------------------------------------
-   Theme Palettes
+   Theme Palettes (Full Color-Based UI + Cards + Table + Smoke)
    -------------------------------------------------------------------------- */
 [data-theme='default'] {
   --page-bg: radial-gradient(circle at 50% 24%, #26184c 0%, #150e31 54%, #0e081f 100%);
@@ -3135,104 +3125,176 @@ button.table-seat-avatar.is-editable-avatar:hover {
   --ui-pill-bg: rgba(24, 15, 48, 0.9);
   --ui-pill-border: rgba(217, 70, 239, 0.36);
   --ui-pill-glow: rgba(168, 85, 247, 0.22);
-  --card-smoke-1: rgba(139, 92, 246, 0.42);
-  --card-smoke-2: rgba(56, 189, 248, 0.28);
-  --card-smoke-3: rgba(245, 185, 66, 0.2);
-  --table-smoke-1: rgba(139, 92, 246, 0.2);
-  --table-smoke-2: rgba(56, 189, 248, 0.14);
+  --seat-pill-bg: rgba(16, 11, 36, 0.9);
+  --seat-pill-border: rgba(167, 139, 250, 0.28);
+  --mini-card-outer: #f8fafc;
+  --mini-card-fill: #b91c1c;
+  --btn-theme-bg: linear-gradient(180deg, rgba(44, 52, 98, 0.78) 0%, rgba(24, 28, 66, 0.88) 100%);
+  --btn-theme-border: rgba(96, 165, 250, 0.45);
+  --btn-theme-glow: rgba(59, 130, 246, 0.16);
+  --deck-glow: rgba(168, 85, 247, 0.42);
+  --card-smoke-1: rgba(139, 92, 246, 0.5);
+  --card-smoke-2: rgba(56, 189, 248, 0.34);
+  --card-smoke-3: rgba(245, 185, 66, 0.26);
+  --table-smoke-1: rgba(139, 92, 246, 0.22);
+  --table-smoke-2: rgba(56, 189, 248, 0.16);
 }
 
 [data-theme='cosmic'] {
-  --page-bg: radial-gradient(circle at 18% 15%, rgba(168, 85, 247, 0.22) 0%, transparent 40%),
-    radial-gradient(circle at 85% 82%, rgba(251, 191, 36, 0.16) 0%, transparent 42%),
-    radial-gradient(circle at 50% 35%, #241754 0%, #120b34 56%, #070417 100%);
+  --page-bg: radial-gradient(circle at 14% 16%, rgba(192, 132, 252, 0.24) 0%, transparent 38%),
+    radial-gradient(circle at 86% 84%, rgba(251, 191, 36, 0.18) 0%, transparent 40%),
+    radial-gradient(circle at 50% 35%, #231654 0%, #120b34 56%, #070417 100%);
   --felt-bg: radial-gradient(ellipse at 50% 44%, #312372 0%, #1d144d 54%, #0c0726 100%);
   --felt-border: #3a2359;
-  --felt-outer-glow: rgba(251, 191, 36, 0.3);
+  --felt-outer-glow: rgba(251, 191, 36, 0.34);
   --rim-grad-1: #a78bfa;
   --rim-grad-2: #fbbf24;
   --rim-grad-3: #c084fc;
   --center-ring-grad: linear-gradient(135deg, #fbbf24 0%, #a855f7 52%, #f472b6 100%);
-  --center-glow: rgba(251, 191, 36, 0.45);
-  --ui-pill-bg: rgba(22, 16, 54, 0.88);
-  --ui-pill-border: rgba(251, 191, 36, 0.42);
-  --ui-pill-glow: rgba(168, 85, 247, 0.28);
-  --card-smoke-1: rgba(168, 85, 247, 0.56);
-  --card-smoke-2: rgba(251, 191, 36, 0.34);
-  --card-smoke-3: rgba(129, 140, 248, 0.38);
-  --table-smoke-1: rgba(192, 132, 252, 0.24);
-  --table-smoke-2: rgba(251, 191, 36, 0.16);
+  --center-glow: rgba(251, 191, 36, 0.48);
+  --ui-pill-bg: rgba(24, 17, 58, 0.88);
+  --ui-pill-border: rgba(192, 132, 252, 0.46);
+  --ui-pill-glow: rgba(168, 85, 247, 0.32);
+  --seat-pill-bg: rgba(19, 13, 46, 0.92);
+  --seat-pill-border: rgba(192, 132, 252, 0.44);
+  --mini-card-outer: #ede9fe;
+  --mini-card-fill: #6d28d9;
+  --btn-theme-bg: linear-gradient(180deg, rgba(49, 36, 98, 0.82) 0%, rgba(25, 17, 62, 0.9) 100%);
+  --btn-theme-border: rgba(167, 139, 250, 0.5);
+  --btn-theme-glow: rgba(168, 85, 247, 0.28);
+  --deck-glow: rgba(251, 191, 36, 0.46);
+  --card-smoke-1: rgba(168, 85, 247, 0.68);
+  --card-smoke-2: rgba(251, 191, 36, 0.42);
+  --card-smoke-3: rgba(129, 140, 248, 0.46);
+  --table-smoke-1: rgba(192, 132, 252, 0.28);
+  --table-smoke-2: rgba(251, 191, 36, 0.18);
 }
 
 [data-theme='noir'] {
-  --page-bg: radial-gradient(circle at 75% 15%, rgba(226, 232, 240, 0.12) 0%, transparent 45%),
+  --page-bg: radial-gradient(circle at 78% 12%, rgba(226, 232, 240, 0.14) 0%, transparent 45%),
     radial-gradient(circle at 50% 35%, #24272d 0%, #121418 58%, #07080a 100%);
-  --felt-bg: radial-gradient(ellipse at 52% 45%, #373b42 0%, #1d2026 56%, #0b0d10 100%);
-  --felt-border: #2b2f36;
-  --felt-outer-glow: rgba(226, 232, 240, 0.24);
-  --rim-grad-1: #e2e8f0;
+  --felt-bg: radial-gradient(ellipse at 54% 44%, #3c4048 0%, #1e2127 56%, #0b0d10 100%);
+  --felt-border: #2a2e35;
+  --felt-outer-glow: rgba(226, 232, 240, 0.28);
+  --rim-grad-1: #f1f5f9;
   --rim-grad-2: #64748b;
-  --rim-grad-3: #f8fafc;
+  --rim-grad-3: #e2e8f0;
   --center-ring-grad: linear-gradient(135deg, #f8fafc 0%, #64748b 50%, #cbd5e1 100%);
-  --center-glow: rgba(226, 232, 240, 0.35);
+  --center-glow: rgba(226, 232, 240, 0.38);
   --ui-pill-bg: rgba(18, 20, 24, 0.92);
   --ui-pill-border: rgba(203, 213, 225, 0.38);
   --ui-pill-glow: rgba(226, 232, 240, 0.18);
+  --seat-pill-bg: rgba(15, 17, 21, 0.92);
+  --seat-pill-border: rgba(203, 213, 225, 0.42);
+  --mini-card-outer: #f8fafc;
+  --mini-card-fill: #27272a;
+  --btn-theme-bg: linear-gradient(180deg, rgba(44, 48, 56, 0.85) 0%, rgba(22, 24, 29, 0.92) 100%);
+  --btn-theme-border: rgba(203, 213, 225, 0.38);
+  --btn-theme-glow: rgba(226, 232, 240, 0.14);
+  --deck-glow: rgba(226, 232, 240, 0.36);
   --text-muted: #cbd5e1;
-  --card-smoke-1: rgba(226, 232, 240, 0.44);
-  --card-smoke-2: rgba(148, 163, 184, 0.34);
-  --card-smoke-3: rgba(245, 185, 66, 0.18);
-  --table-smoke-1: rgba(226, 232, 240, 0.16);
-  --table-smoke-2: rgba(148, 163, 184, 0.12);
+  --card-smoke-1: rgba(241, 245, 249, 0.56);
+  --card-smoke-2: rgba(148, 163, 184, 0.44);
+  --card-smoke-3: rgba(203, 213, 225, 0.3);
+  --table-smoke-1: rgba(226, 232, 240, 0.2);
+  --table-smoke-2: rgba(148, 163, 184, 0.14);
 }
 
 [data-theme='cyber'] {
-  --page-bg: radial-gradient(circle at 20% 20%, rgba(56, 189, 248, 0.2) 0%, transparent 42%),
-    radial-gradient(circle at 80% 75%, rgba(232, 121, 249, 0.2) 0%, transparent 44%),
+  --page-bg: radial-gradient(circle at 18% 22%, rgba(56, 189, 248, 0.22) 0%, transparent 42%),
+    radial-gradient(circle at 82% 76%, rgba(232, 121, 249, 0.22) 0%, transparent 44%),
     radial-gradient(circle at 50% 30%, #1c1854 0%, #110d36 58%, #07051a 100%);
   --felt-bg: radial-gradient(ellipse at 50% 48%, #281b6a 0%, #171044 58%, #0b0726 100%);
   --felt-border: #3a194a;
-  --felt-outer-glow: rgba(56, 189, 248, 0.34);
+  --felt-outer-glow: rgba(56, 189, 248, 0.38);
   --rim-grad-1: #22d3ee;
   --rim-grad-2: #818cf8;
   --rim-grad-3: #e879f9;
   --mandala-stroke-1: #38bdf8;
   --mandala-stroke-2: #e879f9;
   --center-ring-grad: linear-gradient(135deg, #22d3ee 0%, #818cf8 50%, #e879f9 100%);
-  --center-glow: rgba(56, 189, 248, 0.5);
+  --center-glow: rgba(56, 189, 248, 0.54);
   --ui-pill-bg: rgba(16, 14, 48, 0.9);
-  --ui-pill-border: rgba(56, 189, 248, 0.45);
-  --ui-pill-glow: rgba(232, 121, 249, 0.26);
-  --card-smoke-1: rgba(56, 189, 248, 0.54);
-  --card-smoke-2: rgba(232, 121, 249, 0.48);
-  --card-smoke-3: rgba(129, 140, 248, 0.32);
-  --table-smoke-1: rgba(56, 189, 248, 0.24);
-  --table-smoke-2: rgba(232, 121, 249, 0.22);
+  --ui-pill-border: rgba(56, 189, 248, 0.48);
+  --ui-pill-glow: rgba(232, 121, 249, 0.3);
+  --seat-pill-bg: rgba(14, 12, 44, 0.92);
+  --seat-pill-border: rgba(56, 189, 248, 0.48);
+  --mini-card-outer: #cffafe;
+  --mini-card-fill: #4f46e5;
+  --btn-theme-bg: linear-gradient(180deg, rgba(35, 36, 94, 0.84) 0%, rgba(18, 16, 58, 0.92) 100%);
+  --btn-theme-border: rgba(56, 189, 248, 0.56);
+  --btn-theme-glow: rgba(232, 121, 249, 0.24);
+  --deck-glow: rgba(56, 189, 248, 0.52);
+  --card-smoke-1: rgba(56, 189, 248, 0.66);
+  --card-smoke-2: rgba(232, 121, 249, 0.6);
+  --card-smoke-3: rgba(129, 140, 248, 0.42);
+  --table-smoke-1: rgba(56, 189, 248, 0.28);
+  --table-smoke-2: rgba(232, 121, 249, 0.26);
 }
 
 [data-theme='toxic'] {
-  --page-bg: radial-gradient(circle at 50% 85%, rgba(34, 197, 94, 0.2) 0%, transparent 45%),
-    radial-gradient(circle at 50% 28%, #142a21 0%, #0b1813 56%, #050c09 100%);
-  --felt-bg: radial-gradient(ellipse at 50% 48%, #1b3428 0%, #112119 58%, #08110d 100%);
+  --page-bg: radial-gradient(circle at 50% 85%, rgba(34, 197, 94, 0.24) 0%, transparent 46%),
+    radial-gradient(circle at 50% 26%, #142a21 0%, #0b1813 56%, #050c09 100%);
+  --felt-bg: radial-gradient(ellipse at 50% 48%, #1d382b 0%, #102119 58%, #07100c 100%);
   --felt-border: #3d3324;
-  --felt-outer-glow: rgba(34, 197, 94, 0.36);
+  --felt-outer-glow: rgba(34, 197, 94, 0.42);
   --rim-grad-1: #22c55e;
   --rim-grad-2: #86efac;
   --rim-grad-3: #10b981;
   --center-ring-grad: linear-gradient(135deg, #4ade80 0%, #10b981 52%, #a3e635 100%);
-  --center-glow: rgba(34, 197, 94, 0.5);
-  --ui-pill-bg: rgba(10, 24, 18, 0.9);
-  --ui-pill-border: rgba(74, 222, 128, 0.4);
-  --ui-pill-glow: rgba(34, 197, 94, 0.25);
+  --center-glow: rgba(34, 197, 94, 0.56);
+  --ui-pill-bg: rgba(10, 24, 18, 0.92);
+  --ui-pill-border: rgba(74, 222, 128, 0.44);
+  --ui-pill-glow: rgba(34, 197, 94, 0.28);
+  --seat-pill-bg: rgba(9, 20, 15, 0.92);
+  --seat-pill-border: rgba(74, 222, 128, 0.42);
+  --mini-card-outer: #dcfce7;
+  --mini-card-fill: #15803d;
+  --btn-theme-bg: linear-gradient(180deg, rgba(20, 48, 36, 0.86) 0%, rgba(10, 26, 20, 0.94) 100%);
+  --btn-theme-border: rgba(74, 222, 128, 0.46);
+  --btn-theme-glow: rgba(34, 197, 94, 0.24);
+  --deck-glow: rgba(34, 197, 94, 0.54);
   --text-muted: #a7f3d0;
-  --card-smoke-1: rgba(34, 197, 94, 0.65);
-  --card-smoke-2: rgba(74, 222, 128, 0.5);
-  --card-smoke-3: rgba(16, 185, 129, 0.38);
-  --table-smoke-1: rgba(34, 197, 94, 0.26);
-  --table-smoke-2: rgba(74, 222, 128, 0.2);
+  --card-smoke-1: rgba(34, 197, 94, 0.78);
+  --card-smoke-2: rgba(74, 222, 128, 0.62);
+  --card-smoke-3: rgba(16, 185, 129, 0.46);
+  --table-smoke-1: rgba(34, 197, 94, 0.32);
+  --table-smoke-2: rgba(74, 222, 128, 0.24);
 }
 
-/* Apply Theme Tokens to Table & Lobby Surfaces */
+/* Cosmic Outer Corner Spiral Galaxies */
+.table-stage-wrap {
+  position: relative;
+}
+
+.table-backdrop-cosmic {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 0;
+}
+
+.cosmic-galaxy-orb {
+  position: absolute;
+  inline-size: 130px;
+  block-size: 130px;
+  opacity: 0.78;
+  animation: feltAmbientDrift 14s ease-in-out infinite;
+}
+
+.cosmic-galaxy-tl {
+  inset-block-start: -14px;
+  inset-inline-start: 4px;
+}
+
+.cosmic-galaxy-br {
+  inset-block-end: -14px;
+  inset-inline-end: 4px;
+  animation-direction: reverse;
+}
+
+/* Apply Theme Tokens Across Entire UI */
 .app-shell[data-theme] {
   background: var(--page-bg);
 }
@@ -3241,34 +3303,85 @@ button.table-seat-avatar.is-editable-avatar:hover {
 .table-page[data-theme] .hand-dock {
   background: var(--ui-pill-bg);
   border-color: var(--ui-pill-border);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 18px var(--ui-pill-glow);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5), 0 0 20px var(--ui-pill-glow);
 }
 
 .table-page[data-theme] .icon-round-btn,
 .table-page[data-theme] .score-capsule,
 .table-page[data-theme] .table-status-line,
+.table-page[data-theme] .table-emoji-trigger,
+.table-page[data-theme] .table-surrender-btn,
 .app-shell[data-theme] .sound-bar-pill {
   background: var(--ui-pill-bg);
   border-color: var(--ui-pill-border);
   box-shadow: 0 0 16px var(--ui-pill-glow), 0 6px 18px rgba(0, 0, 0, 0.42);
 }
 
-.table-page[data-theme='toxic'] .bid-num-btn:not(.btn-primary),
-.table-page[data-theme='toxic'] .bid-confirm-row .btn:not(.btn-primary) {
-  border-color: rgba(74, 222, 128, 0.42);
-  background: linear-gradient(180deg, rgba(20, 48, 36, 0.84) 0%, rgba(10, 26, 20, 0.92) 100%);
+.table-page[data-theme] .table-seat-name,
+.table-page[data-theme] .played-card-nametag,
+.table-page[data-theme] .table-seat-cards {
+  background: var(--seat-pill-bg);
+  border-color: var(--seat-pill-border);
 }
 
-.table-page[data-theme='noir'] .bid-num-btn:not(.btn-primary),
-.table-page[data-theme='noir'] .bid-confirm-row .btn:not(.btn-primary) {
-  border-color: rgba(203, 213, 225, 0.36);
-  background: linear-gradient(180deg, rgba(44, 48, 56, 0.85) 0%, rgba(22, 24, 29, 0.92) 100%);
+.table-page[data-theme] .bid-num-btn:not(.btn-primary),
+.table-page[data-theme] .bid-confirm-row .btn:not(.btn-primary),
+.table-page[data-theme] .trump-buttons .btn {
+  background: var(--btn-theme-bg);
+  border-color: var(--btn-theme-border);
+  box-shadow: 0 0 12px var(--btn-theme-glow);
 }
 
-.table-page[data-theme='cyber'] .bid-num-btn:not(.btn-primary),
-.table-page[data-theme='cyber'] .bid-confirm-row .btn:not(.btn-primary) {
-  border-color: rgba(56, 189, 248, 0.52);
-  box-shadow: 0 0 12px rgba(232, 121, 249, 0.2);
+.table-page[data-theme='cyber'] .hand-dock {
+  border-image: linear-gradient(90deg, rgba(56, 189, 248, 0.65), rgba(129, 140, 248, 0.45), rgba(232, 121, 249, 0.65)) 1;
+}
+
+.table-page[data-theme='noir'] .score-side.team-0,
+.table-page[data-theme='noir'] .score-side.team-0 strong {
+  color: #e2e8f0 !important;
+}
+
+.table-page[data-theme='noir'] .score-side.team-1,
+.table-page[data-theme='noir'] .score-side.team-1 strong {
+  color: #94a3b8 !important;
+}
+
+.table-page[data-theme='noir'] .table-seat-avatar {
+  background: radial-gradient(circle at 32% 30%, #333842 0%, #14161a 100%);
+  box-shadow: 0 0 14px rgba(226, 232, 240, 0.34), 0 4px 12px rgba(0, 0, 0, 0.62);
+}
+
+.table-page[data-theme='cosmic'] .table-seat-avatar {
+  background: radial-gradient(circle at 32% 30%, #432874 0%, #1c103b 100%);
+  box-shadow: 0 0 14px rgba(168, 85, 247, 0.48), 0 4px 12px rgba(0, 0, 0, 0.62);
+}
+
+.table-page[data-theme='cyber'] .table-seat-avatar {
+  background: radial-gradient(circle at 32% 30%, #2e256f 0%, #14103a 100%);
+  box-shadow: 0 0 14px rgba(56, 189, 248, 0.45), 0 4px 12px rgba(0, 0, 0, 0.62);
+}
+
+.table-page[data-theme='toxic'] .table-seat-avatar {
+  background: radial-gradient(circle at 32% 30%, #1b4332 0%, #091c14 100%);
+  box-shadow: 0 0 16px rgba(34, 197, 94, 0.5), 0 4px 12px rgba(0, 0, 0, 0.62);
+}
+
+.table-page[data-theme] .table-seat-avatar.is-active {
+  box-shadow:
+    0 0 0 3px rgba(251, 191, 36, 0.62),
+    0 0 24px rgba(245, 158, 11, 0.92);
+}
+
+.table-page[data-theme] .dealing-deck-stack {
+  filter: drop-shadow(0 12px 22px rgba(0, 0, 0, 0.65)) drop-shadow(0 0 14px var(--deck-glow));
+}
+
+.table-page[data-theme] .dealing-flight-card {
+  filter: drop-shadow(0 0 12px var(--deck-glow)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.55));
+}
+
+.table-page[data-theme] .dealing-flight-card::after {
+  background: radial-gradient(circle, var(--card-smoke-1) 0%, var(--card-smoke-2) 60%, transparent 100%);
 }
 
 .table-page[data-theme] .felt-oval-surface,
@@ -3279,10 +3392,10 @@ button.table-seat-avatar.is-editable-avatar:hover {
 .table-page[data-theme] .felt-oval-surface {
   border-color: var(--felt-border);
   box-shadow:
-    inset 0 0 0 1.5px rgba(255, 255, 255, 0.12),
-    inset 0 0 54px rgba(0, 0, 0, 0.62),
+    inset 0 0 0 1.5px rgba(255, 255, 255, 0.14),
+    inset 0 0 54px rgba(0, 0, 0, 0.64),
     0 0 0 2px rgba(0, 0, 0, 0.65),
-    0 0 36px var(--felt-outer-glow),
+    0 0 38px var(--felt-outer-glow),
     0 18px 40px rgba(0, 0, 0, 0.65);
 }
 
@@ -3292,7 +3405,7 @@ button.table-seat-avatar.is-editable-avatar:hover {
     var(--center-ring-grad) border-box;
   box-shadow:
     inset 0 2px 10px rgba(0, 0, 0, 0.72),
-    0 0 20px var(--center-glow),
+    0 0 22px var(--center-glow),
     0 8px 22px rgba(0, 0, 0, 0.55);
 }
 
@@ -3313,7 +3426,7 @@ button.table-seat-avatar.is-editable-avatar:hover {
   0%,
   100% {
     transform: scale(1) rotate(0deg);
-    opacity: 0.72;
+    opacity: 0.74;
   }
   50% {
     transform: scale(1.06) rotate(4deg);
@@ -3324,15 +3437,15 @@ button.table-seat-avatar.is-editable-avatar:hover {
 @keyframes feltSmokeRise {
   0% {
     transform: translateY(10%) translateX(-2%) scale(0.96);
-    opacity: 0.48;
+    opacity: 0.52;
   }
   50% {
-    transform: translateY(-6%) translateX(2.5%) scale(1.05);
-    opacity: 0.88;
+    transform: translateY(-7%) translateX(2.5%) scale(1.06);
+    opacity: 0.92;
   }
   100% {
     transform: translateY(10%) translateX(-2%) scale(0.96);
-    opacity: 0.48;
+    opacity: 0.52;
   }
 }
 
@@ -3350,18 +3463,18 @@ button.table-seat-avatar.is-editable-avatar:hover {
   0%,
   100% {
     transform: translate(-50%, -50%) scale(0.98) rotate(0deg);
-    opacity: 0.24;
+    opacity: 0.28;
   }
   50% {
-    transform: translate(-50%, -50%) scale(1.03) rotate(6deg);
-    opacity: 0.4;
+    transform: translate(-50%, -50%) scale(1.04) rotate(6deg);
+    opacity: 0.44;
   }
 }
 
 @keyframes noirBeamPulse {
   0%,
   100% {
-    opacity: 0.75;
+    opacity: 0.78;
   }
   50% {
     opacity: 1;
@@ -3386,7 +3499,7 @@ button.table-seat-avatar.is-editable-avatar:hover {
     radial-gradient(circle at 26% 26%, var(--table-smoke-1) 0%, transparent 48%),
     radial-gradient(circle at 74% 72%, var(--table-smoke-2) 0%, transparent 50%);
   filter: blur(18px);
-  animation: feltAmbientDrift 9s ease-in-out infinite;
+  animation: feltAmbientDrift 8.5s ease-in-out infinite;
 }
 
 .felt-theme-smoke-layer::before,
@@ -3395,22 +3508,22 @@ button.table-seat-avatar.is-editable-avatar:hover {
   position: absolute;
   inset: -8% 4%;
   border-radius: 50%;
-  filter: blur(16px);
+  filter: blur(15px);
   pointer-events: none;
 }
 
 .felt-theme-smoke-layer::before {
   background:
-    radial-gradient(ellipse at 25% 78%, var(--table-smoke-1) 0%, transparent 42%),
-    radial-gradient(ellipse at 72% 32%, var(--table-smoke-2) 0%, transparent 44%);
-  animation: feltSmokeRise 7.5s ease-in-out infinite;
+    radial-gradient(ellipse at 25% 78%, var(--table-smoke-1) 0%, transparent 44%),
+    radial-gradient(ellipse at 72% 32%, var(--table-smoke-2) 0%, transparent 46%);
+  animation: feltSmokeRise 7s ease-in-out infinite;
 }
 
 .felt-theme-smoke-layer::after {
   background:
-    radial-gradient(ellipse at 65% 80%, var(--table-smoke-2) 0%, transparent 40%),
-    radial-gradient(ellipse at 32% 24%, var(--table-smoke-1) 0%, transparent 40%);
-  animation: feltSmokeRise 10s ease-in-out infinite reverse;
+    radial-gradient(ellipse at 65% 80%, var(--table-smoke-2) 0%, transparent 42%),
+    radial-gradient(ellipse at 32% 24%, var(--table-smoke-1) 0%, transparent 42%);
+  animation: feltSmokeRise 9.5s ease-in-out infinite reverse;
 }
 
 .felt-theme-art {
@@ -3446,11 +3559,11 @@ button.table-seat-avatar.is-editable-avatar:hover {
   0%,
   100% {
     transform: translate3d(0, 1px, 0) scale(0.98);
-    opacity: 0.58;
+    opacity: 0.68;
   }
   50% {
-    transform: translate3d(-1px, -3.5px, 0) scale(1.04);
-    opacity: 0.92;
+    transform: translate3d(-1.5px, -4px, 0) scale(1.05);
+    opacity: 0.98;
   }
 }
 
@@ -3458,11 +3571,11 @@ button.table-seat-avatar.is-editable-avatar:hover {
   0%,
   100% {
     transform: translate3d(0, 0.5px, 0) scale(1.01);
-    opacity: 0.5;
+    opacity: 0.58;
   }
   50% {
-    transform: translate3d(1.5px, -4px, 0) scale(1.06);
-    opacity: 0.85;
+    transform: translate3d(1.5px, -4.5px, 0) scale(1.07);
+    opacity: 0.92;
   }
 }
 
@@ -3481,27 +3594,27 @@ button.table-seat-avatar.is-editable-avatar:hover {
 .hand-cards-fan .rong-card-shell::after {
   content: '';
   position: absolute;
-  inset: -5px -4px -3px -4px;
-  border-radius: 13px;
+  inset: -6px -5px -4px -5px;
+  border-radius: 14px;
   pointer-events: none;
   z-index: 0;
-  filter: blur(4px);
+  filter: blur(4.5px);
   will-change: transform, opacity;
 }
 
 .hand-cards-fan .rong-card-shell::before {
   background:
-    radial-gradient(ellipse at 25% 18%, var(--card-smoke-1) 0%, transparent 62%),
+    radial-gradient(ellipse at 22% 16%, var(--card-smoke-1) 0%, transparent 62%),
     radial-gradient(ellipse at 78% 82%, var(--card-smoke-2) 0%, transparent 60%);
-  animation: cardSmokeDriftA 3.2s ease-in-out infinite;
+  animation: cardSmokeDriftA 3s ease-in-out infinite;
 }
 
 .hand-cards-fan .rong-card-shell::after {
-  inset: -6px -4px -2px -4px;
+  inset: -7px -5px -3px -5px;
   background:
-    radial-gradient(ellipse at 76% 14%, var(--card-smoke-2) 0%, transparent 58%),
-    radial-gradient(ellipse at 22% 84%, var(--card-smoke-3) 0%, transparent 60%);
-  animation: cardSmokeDriftB 3.9s ease-in-out infinite;
+    radial-gradient(ellipse at 78% 12%, var(--card-smoke-2) 0%, transparent 58%),
+    radial-gradient(ellipse at 20% 84%, var(--card-smoke-3) 0%, transparent 60%);
+  animation: cardSmokeDriftB 3.7s ease-in-out infinite;
 }
 
 .hand-cards-fan .rong-card-shell:nth-child(even)::before {
@@ -3527,30 +3640,31 @@ button.table-seat-avatar.is-editable-avatar:hover {
 .played-card-smoke-wrap::after {
   content: '';
   position: absolute;
-  inset: -6px -5px -4px -5px;
-  border-radius: 13px;
+  inset: -7px -6px -4px -6px;
+  border-radius: 14px;
   pointer-events: none;
   z-index: 0;
-  filter: blur(4.5px);
+  filter: blur(5px);
   will-change: transform, opacity;
 }
 
 .played-card-smoke-wrap::before {
   background:
-    radial-gradient(ellipse at 24% 20%, var(--card-smoke-1) 0%, transparent 62%),
-    radial-gradient(ellipse at 76% 80%, var(--card-smoke-2) 0%, transparent 60%);
-  animation: cardSmokeDriftA 2.9s ease-in-out infinite;
+    radial-gradient(ellipse at 24% 18%, var(--card-smoke-1) 0%, transparent 64%),
+    radial-gradient(ellipse at 76% 80%, var(--card-smoke-2) 0%, transparent 62%);
+  animation: cardSmokeDriftA 2.8s ease-in-out infinite;
 }
 
 .played-card-smoke-wrap::after {
-  inset: -7px -5px -3px -5px;
+  inset: -8px -6px -3px -6px;
   background:
-    radial-gradient(ellipse at 78% 15%, var(--card-smoke-2) 0%, transparent 58%),
-    radial-gradient(ellipse at 25% 84%, var(--card-smoke-3) 0%, transparent 60%);
-  animation: cardSmokeDriftB 3.6s ease-in-out infinite;
+    radial-gradient(ellipse at 78% 14%, var(--card-smoke-2) 0%, transparent 60%),
+    radial-gradient(ellipse at 24% 84%, var(--card-smoke-3) 0%, transparent 62%);
+  animation: cardSmokeDriftB 3.5s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .cosmic-galaxy-orb,
   .felt-theme-ambient::before,
   .felt-theme-smoke-layer::before,
   .felt-theme-smoke-layer::after,
