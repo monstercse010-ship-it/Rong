@@ -3137,14 +3137,14 @@ button.table-seat-avatar.is-editable-avatar:hover {
   --btn-theme-border: rgba(96, 165, 250, 0.45);
   --btn-theme-glow: rgba(59, 130, 246, 0.16);
   --deck-glow: rgba(168, 85, 247, 0.42);
-  --card-edge-glow: rgba(139, 92, 246, 0.32);
-  --card-smoke-1: rgba(139, 92, 246, 0.55);
-  --card-smoke-2: rgba(56, 189, 248, 0.38);
-  --card-smoke-3: rgba(245, 185, 66, 0.28);
-  --table-smoke-1: rgba(139, 92, 246, 0.22);
-  --table-smoke-2: rgba(56, 189, 248, 0.16);
-  --table-smoke-stroke-1: rgba(167, 139, 250, 0.32);
-  --table-smoke-stroke-2: rgba(56, 189, 248, 0.26);
+  --card-edge-glow: rgba(139, 92, 246, 0.22);
+  --card-smoke-1: rgba(139, 92, 246, 0.34);
+  --card-smoke-2: rgba(56, 189, 248, 0.24);
+  --card-smoke-3: rgba(245, 185, 66, 0.18);
+  --table-smoke-1: rgba(139, 92, 246, 0.15);
+  --table-smoke-2: rgba(56, 189, 248, 0.11);
+  --table-smoke-stroke-1: rgba(167, 139, 250, 0.2);
+  --table-smoke-stroke-2: rgba(56, 189, 248, 0.16);
 }
 
 [data-theme='cosmic'] {
@@ -3170,14 +3170,14 @@ button.table-seat-avatar.is-editable-avatar:hover {
   --btn-theme-border: rgba(167, 139, 250, 0.5);
   --btn-theme-glow: rgba(168, 85, 247, 0.28);
   --deck-glow: rgba(251, 191, 36, 0.46);
-  --card-edge-glow: rgba(192, 132, 252, 0.48);
-  --card-smoke-1: rgba(168, 85, 247, 0.78);
-  --card-smoke-2: rgba(251, 191, 36, 0.52);
-  --card-smoke-3: rgba(129, 140, 248, 0.52);
-  --table-smoke-1: rgba(192, 132, 252, 0.28);
-  --table-smoke-2: rgba(251, 191, 36, 0.18);
-  --table-smoke-stroke-1: rgba(192, 132, 252, 0.42);
-  --table-smoke-stroke-2: rgba(251, 191, 36, 0.28);
+  --card-edge-glow: rgba(192, 132, 252, 0.28);
+  --card-smoke-1: rgba(168, 85, 247, 0.44);
+  --card-smoke-2: rgba(251, 191, 36, 0.3);
+  --card-smoke-3: rgba(129, 140, 248, 0.3);
+  --table-smoke-1: rgba(192, 132, 252, 0.18);
+  --table-smoke-2: rgba(251, 191, 36, 0.12);
+  --table-smoke-stroke-1: rgba(192, 132, 252, 0.26);
+  --table-smoke-stroke-2: rgba(251, 191, 36, 0.18);
 }
 
 [data-theme='noir'] {
@@ -3202,15 +3202,15 @@ button.table-seat-avatar.is-editable-avatar:hover {
   --btn-theme-border: rgba(203, 213, 225, 0.38);
   --btn-theme-glow: rgba(226, 232, 240, 0.14);
   --deck-glow: rgba(226, 232, 240, 0.36);
-  --card-edge-glow: rgba(226, 232, 240, 0.42);
+  --card-edge-glow: rgba(226, 232, 240, 0.24);
   --text-muted: #cbd5e1;
-  --card-smoke-1: rgba(241, 245, 249, 0.68);
-  --card-smoke-2: rgba(148, 163, 184, 0.54);
-  --card-smoke-3: rgba(203, 213, 225, 0.4);
-  --table-smoke-1: rgba(226, 232, 240, 0.22);
-  --table-smoke-2: rgba(148, 163, 184, 0.16);
-  --table-smoke-stroke-1: rgba(226, 232, 240, 0.34);
-  --table-smoke-stroke-2: rgba(148, 163, 184, 0.26);
+  --card-smoke-1: rgba(241, 245, 249, 0.36);
+  --card-smoke-2: rgba(148, 163, 184, 0.28);
+  --card-smoke-3: rgba(203, 213, 225, 0.22);
+  --table-smoke-1: rgba(226, 232, 240, 0.14);
+  --table-smoke-2: rgba(148, 163, 184, 0.1);
+  --table-smoke-stroke-1: rgba(226, 232, 240, 0.2);
+  --table-smoke-stroke-2: rgba(148, 163, 184, 0.16);
 }
 
 [data-theme='cyber'] {
@@ -3238,14 +3238,14 @@ button.table-seat-avatar.is-editable-avatar:hover {
   --btn-theme-border: rgba(56, 189, 248, 0.56);
   --btn-theme-glow: rgba(232, 121, 249, 0.24);
   --deck-glow: rgba(56, 189, 248, 0.52);
-  --card-edge-glow: rgba(56, 189, 248, 0.52);
-  --card-smoke-1: rgba(56, 189, 248, 0.78);
-  --card-smoke-2: rgba(232, 121, 249, 0.72);
-  --card-smoke-3: rgba(129, 140, 248, 0.5);
-  --table-smoke-1: rgba(56, 189, 248, 0.28);
-  --table-smoke-2: rgba(232, 121, 249, 0.26);
-  --table-smoke-stroke-1: rgba(56, 189, 248, 0.45);
-  --table-smoke-stroke-2: rgba(232, 121, 249, 0.42);
+  --card-edge-glow: rgba(56, 189, 248, 0.3);
+  --card-smoke-1: rgba(56, 189, 248, 0.44);
+  --card-smoke-2: rgba(232, 121, 249, 0.4);
+  --card-smoke-3: rgba(129, 140, 248, 0.3);
+  --table-smoke-1: rgba(56, 189, 248, 0.18);
+  --table-smoke-2: rgba(232, 121, 249, 0.16);
+  --table-smoke-stroke-1: rgba(56, 189, 248, 0.28);
+  --table-smoke-stroke-2: rgba(232, 121, 249, 0.26);
 }
 
 [data-theme='toxic'] {
@@ -3270,15 +3270,15 @@ button.table-seat-avatar.is-editable-avatar:hover {
   --btn-theme-border: rgba(74, 222, 128, 0.48);
   --btn-theme-glow: rgba(34, 197, 94, 0.28);
   --deck-glow: rgba(34, 197, 94, 0.58);
-  --card-edge-glow: rgba(74, 222, 128, 0.58);
+  --card-edge-glow: rgba(74, 222, 128, 0.34);
   --text-muted: #a7f3d0;
-  --card-smoke-1: rgba(34, 197, 94, 0.92);
-  --card-smoke-2: rgba(74, 222, 128, 0.78);
-  --card-smoke-3: rgba(16, 185, 129, 0.62);
-  --table-smoke-1: rgba(34, 197, 94, 0.36);
-  --table-smoke-2: rgba(74, 222, 128, 0.26);
-  --table-smoke-stroke-1: rgba(74, 222, 128, 0.56);
-  --table-smoke-stroke-2: rgba(34, 197, 94, 0.46);
+  --card-smoke-1: rgba(34, 197, 94, 0.52);
+  --card-smoke-2: rgba(74, 222, 128, 0.42);
+  --card-smoke-3: rgba(16, 185, 129, 0.32);
+  --table-smoke-1: rgba(34, 197, 94, 0.22);
+  --table-smoke-2: rgba(74, 222, 128, 0.16);
+  --table-smoke-stroke-1: rgba(74, 222, 128, 0.34);
+  --table-smoke-stroke-2: rgba(34, 197, 94, 0.28);
 }
 
 /* Cosmic Outer Corner Spiral Galaxies */
@@ -3455,28 +3455,28 @@ button.table-seat-avatar.is-editable-avatar:hover {
 
 @keyframes feltSmokeRise {
   0% {
-    transform: translateY(12%) translateX(-3%) scale(0.95);
-    opacity: 0.52;
+    transform: translateY(6%) translateX(-1.5%) scale(0.98);
+    opacity: 0.3;
   }
   50% {
-    transform: translateY(-9%) translateX(3%) scale(1.08);
-    opacity: 0.96;
+    transform: translateY(-5%) translateX(1.5%) scale(1.03);
+    opacity: 0.58;
   }
   100% {
-    transform: translateY(12%) translateX(-3%) scale(0.95);
-    opacity: 0.52;
+    transform: translateY(6%) translateX(-1.5%) scale(0.98);
+    opacity: 0.3;
   }
 }
 
 @keyframes smokePlumeFloat {
   0%,
   100% {
-    transform: translate3d(0, 8px, 0) scale(0.96);
-    opacity: 0.42;
+    transform: translate3d(0, 4px, 0) scale(0.98);
+    opacity: 0.26;
   }
   50% {
-    transform: translate3d(4px, -12px, 0) scale(1.06);
-    opacity: 0.92;
+    transform: translate3d(2px, -6px, 0) scale(1.03);
+    opacity: 0.56;
   }
 }
 
@@ -3670,24 +3670,24 @@ button.table-seat-avatar.is-editable-avatar:hover {
 @keyframes cardSmokeDriftA {
   0%,
   100% {
-    transform: translate3d(0, 0.5px, 0) scale(0.98);
-    opacity: 0.56;
+    transform: translate3d(0, 0, 0) scale(0.99);
+    opacity: 0.32;
   }
   50% {
-    transform: translate3d(-1px, -3px, 0) scale(1.03);
-    opacity: 0.88;
+    transform: translate3d(-0.5px, -1.5px, 0) scale(1.015);
+    opacity: 0.56;
   }
 }
 
 @keyframes cardSmokeWispRise {
   0%,
   100% {
-    transform: translate3d(-1px, 0, 0) scale(0.98);
-    opacity: 0.44;
+    transform: translate3d(-0.5px, 0, 0) scale(0.99);
+    opacity: 0.25;
   }
   50% {
-    transform: translate3d(1px, -3.5px, 0) scale(1.03);
-    opacity: 0.78;
+    transform: translate3d(0.5px, -2px, 0) scale(1.015);
+    opacity: 0.48;
   }
 }
 
@@ -3700,38 +3700,38 @@ button.table-seat-avatar.is-editable-avatar:hover {
   position: relative;
   z-index: 2;
   border-radius: 9px;
-  filter: drop-shadow(0 0 3px var(--card-edge-glow));
+  filter: drop-shadow(0 0 2px var(--card-edge-glow));
 }
 
 .hand-cards-fan .rong-card-shell::before {
   content: '';
   position: absolute;
-  inset: -4px -3px -2px -3px;
-  border-radius: 12px;
+  inset: -2.5px -2px -1px -2px;
+  border-radius: 11px;
   pointer-events: none;
   z-index: 0;
-  filter: blur(3px);
-  box-shadow: 0 0 6px 0 var(--card-smoke-2);
+  filter: blur(2px);
+  box-shadow: 0 0 4px 0 var(--card-smoke-2);
   background:
-    radial-gradient(ellipse at 25% 15%, var(--card-smoke-1) 0%, transparent 60%),
-    radial-gradient(ellipse at 75% 85%, var(--card-smoke-2) 0%, transparent 58%);
+    radial-gradient(ellipse at 25% 15%, var(--card-smoke-1) 0%, transparent 58%),
+    radial-gradient(ellipse at 75% 85%, var(--card-smoke-2) 0%, transparent 56%);
   will-change: transform, opacity;
-  animation: cardSmokeDriftA 2.5s ease-in-out infinite;
+  animation: cardSmokeDriftA 3s ease-in-out infinite;
 }
 
 .hand-cards-fan .rong-card-shell::after {
   content: '';
   position: absolute;
-  inset: -5px -3px -1px -3px;
-  border-radius: 12px;
+  inset: -3px -2px 0 -2px;
+  border-radius: 11px;
   pointer-events: none;
   z-index: 0;
-  filter: blur(3.5px);
+  filter: blur(2.2px);
   background:
-    radial-gradient(ellipse at 76% 14%, var(--card-smoke-2) 0%, transparent 58%),
-    radial-gradient(ellipse at 24% 84%, var(--card-smoke-3) 0%, transparent 58%);
+    radial-gradient(ellipse at 76% 14%, var(--card-smoke-2) 0%, transparent 56%),
+    radial-gradient(ellipse at 24% 84%, var(--card-smoke-3) 0%, transparent 56%);
   will-change: transform, opacity;
-  animation: cardSmokeWispRise 3.1s ease-in-out infinite;
+  animation: cardSmokeWispRise 3.6s ease-in-out infinite;
 }
 
 .hand-cards-fan .rong-card-shell:nth-child(even)::before {
@@ -3755,38 +3755,38 @@ button.table-seat-avatar.is-editable-avatar:hover {
 .played-card-smoke-wrap .played-card-frame {
   position: relative;
   z-index: 2;
-  box-shadow: 0 0 8px var(--card-edge-glow), 0 4px 12px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 0 6px var(--card-edge-glow), 0 4px 12px rgba(0, 0, 0, 0.42);
 }
 
 .played-card-smoke-wrap::before {
   content: '';
   position: absolute;
-  inset: -5px -4px -2px -4px;
-  border-radius: 12px;
+  inset: -3px -2.5px -1px -2.5px;
+  border-radius: 11px;
   pointer-events: none;
   z-index: 0;
-  filter: blur(3.2px);
-  box-shadow: 0 0 7px 0 var(--card-smoke-2);
+  filter: blur(2.2px);
+  box-shadow: 0 0 4px 0 var(--card-smoke-2);
   background:
-    radial-gradient(ellipse at 25% 16%, var(--card-smoke-1) 0%, transparent 60%),
-    radial-gradient(ellipse at 76% 82%, var(--card-smoke-2) 0%, transparent 58%);
+    radial-gradient(ellipse at 25% 16%, var(--card-smoke-1) 0%, transparent 58%),
+    radial-gradient(ellipse at 76% 82%, var(--card-smoke-2) 0%, transparent 56%);
   will-change: transform, opacity;
-  animation: cardSmokeDriftA 2.4s ease-in-out infinite;
+  animation: cardSmokeDriftA 2.9s ease-in-out infinite;
 }
 
 .played-card-smoke-wrap::after {
   content: '';
   position: absolute;
-  inset: -6px -4px -1px -4px;
-  border-radius: 12px;
+  inset: -3.5px -2.5px 0 -2.5px;
+  border-radius: 11px;
   pointer-events: none;
   z-index: 0;
-  filter: blur(3.5px);
+  filter: blur(2.4px);
   background:
-    radial-gradient(ellipse at 78% 14%, var(--card-smoke-2) 0%, transparent 58%),
-    radial-gradient(ellipse at 24% 84%, var(--card-smoke-3) 0%, transparent 58%);
+    radial-gradient(ellipse at 78% 14%, var(--card-smoke-2) 0%, transparent 56%),
+    radial-gradient(ellipse at 24% 84%, var(--card-smoke-3) 0%, transparent 56%);
   will-change: transform, opacity;
-  animation: cardSmokeWispRise 3s ease-in-out infinite;
+  animation: cardSmokeWispRise 3.5s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
