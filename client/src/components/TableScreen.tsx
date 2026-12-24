@@ -1558,19 +1558,70 @@ export function TableScreen({
             {activeTheme === 'noir' && (
               <svg className="felt-theme-art felt-noir-art" viewBox="0 0 360 440" preserveAspectRatio="xMidYMid slice">
                 <defs>
-                  <linearGradient id="noir-beam-grad" x1="88%" y1="4%" x2="22%" y2="88%">
-                    <stop offset="0%" stopColor="#f8fafc" stopOpacity="0.32" />
-                    <stop offset="52%" stopColor="#cbd5e1" stopOpacity="0.12" />
+                  <linearGradient id="noir-beam-grad" x1="88%" y1="4%" x2="20%" y2="88%">
+                    <stop offset="0%" stopColor="#f8fafc" stopOpacity="0.34" />
+                    <stop offset="48%" stopColor="#cbd5e1" stopOpacity="0.14" />
                     <stop offset="100%" stopColor="#000000" stopOpacity="0" />
                   </linearGradient>
+                  <linearGradient id="noir-shadow-cast" x1="25%" y1="45%" x2="80%" y2="95%">
+                    <stop offset="0%" stopColor="#020305" stopOpacity="0.68" />
+                    <stop offset="70%" stopColor="#020305" stopOpacity="0.38" />
+                    <stop offset="100%" stopColor="#020305" stopOpacity="0" />
+                  </linearGradient>
+                  <linearGradient id="noir-coat-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#181b20" />
+                    <stop offset="55%" stopColor="#0a0c0f" />
+                    <stop offset="100%" stopColor="#030406" />
+                  </linearGradient>
                 </defs>
-                <polygon points="245,8 345,115 150,420 50,342" fill="url(#noir-beam-grad)" />
-                <g opacity="0.62" fill="#040507">
-                  <ellipse cx="140" cy="108" rx="14" ry="16" />
-                  <path d="M112,132 Q140,120 168,134 L180,216 L156,218 L150,292 L132,292 L130,218 L106,216 Z" />
-                  <polygon points="132,292 150,292 225,408 186,422" opacity="0.78" />
+
+                {/* Dramatic diagonal spotlight shaft */}
+                <polygon points="248,6 350,118 148,424 44,344" fill="url(#noir-beam-grad)" />
+
+                {/* Long cast shadow diagonally across table */}
+                <polygon
+                  points="96,262 152,262 246,412 182,428"
+                  fill="url(#noir-shadow-cast)"
+                />
+
+                {/* Trench-coat / blazer silhouette with middle-parted hair & shadowed face */}
+                <g opacity="0.82">
+                  {/* Legs in coat shadow */}
+                  <path
+                    d="M110,238 L124,238 L138,298 L126,299 Z M132,238 L146,238 L164,296 L151,298 Z"
+                    fill="#050608"
+                  />
+                  {/* Structured overcoat / blazer with lapels & turtleneck */}
+                  <path
+                    d="M112,130 L126,125 L138,125 L152,130 C162,134 166,143 166,154 L161,244 L95,244 L90,154 C90,143 96,134 112,130 Z"
+                    fill="url(#noir-coat-grad)"
+                    stroke="rgba(226, 232, 240, 0.16)"
+                    strokeWidth="0.9"
+                  />
+                  {/* Blazer lapels & inner turtleneck */}
+                  <polygon points="118,131 128,162 114,174 108,142" fill="#0d0f13" stroke="rgba(203, 213, 225, 0.18)" strokeWidth="0.7" />
+                  <polygon points="140,131 130,162 144,174 150,142" fill="#0d0f13" stroke="rgba(203, 213, 225, 0.18)" strokeWidth="0.7" />
+                  <path d="M121,123 L137,123 L134,158 L129,165 L124,158 Z" fill="#13161b" />
+                  {/* Neck & shadowed face */}
+                  <rect x="123" y="114" width="12" height="12" rx="3" fill="#08090c" />
+                  <path
+                    d="M117,96 C117,84 141,84 141,96 C141,109 135,118 129,119 C123,118 117,109 117,96 Z"
+                    fill="#0a0b0e"
+                  />
+                  {/* Deep shadowed eye hollows */}
+                  <ellipse cx="124.5" cy="100" rx="3.1" ry="2.1" fill="#020304" />
+                  <ellipse cx="133.5" cy="100" rx="3.1" ry="2.1" fill="#020304" />
+                  {/* Middle-parted curtain hair with subtle silver rim light */}
+                  <path
+                    d="M129,80 C119,80 113,88 114,102 C116,96 121,90 127,89 C125,94 126,99 128,103 C128,96 129,91 129,87 C129,91 130,96 130,103 C132,99 133,94 131,89 C137,90 142,96 144,102 C145,88 139,80 129,80 Z"
+                    fill="#525866"
+                    stroke="rgba(226, 232, 240, 0.38)"
+                    strokeWidth="0.7"
+                  />
                 </g>
-                <g fill="none" stroke="rgba(226, 232, 240, 0.48)" strokeWidth="1.3">
+
+                {/* Victorian filigree side & top/bottom ornaments */}
+                <g fill="none" stroke="rgba(226, 232, 240, 0.44)" strokeWidth="1.25">
                   <path d="M22,196 Q38,220 22,244 M27,208 Q44,220 27,232" />
                   <path d="M338,196 Q322,220 338,244 M333,208 Q316,220 333,232" />
                   <path d="M158,28 Q180,40 202,28 M158,412 Q180,400 202,412" />

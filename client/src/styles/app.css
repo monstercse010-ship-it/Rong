@@ -3666,24 +3666,24 @@ button.table-seat-avatar.is-editable-avatar:hover {
 @keyframes cardSmokeDriftA {
   0%,
   100% {
-    transform: translate3d(0, 1px, 0) scale(0.98);
-    opacity: 0.72;
+    transform: translate3d(0, 0.5px, 0) scale(0.98);
+    opacity: 0.56;
   }
   50% {
-    transform: translate3d(-1.5px, -5px, 0) scale(1.06);
-    opacity: 1;
+    transform: translate3d(-1px, -3px, 0) scale(1.03);
+    opacity: 0.88;
   }
 }
 
 @keyframes cardSmokeWispRise {
   0%,
   100% {
-    transform: translate3d(-1.5px, 1px, 0) scaleX(0.96) scaleY(0.92);
-    opacity: 0.55;
+    transform: translate3d(-1px, 0, 0) scale(0.98);
+    opacity: 0.44;
   }
   50% {
-    transform: translate3d(2px, -7px, 0) scaleX(1.08) scaleY(1.16);
-    opacity: 0.96;
+    transform: translate3d(1px, -3.5px, 0) scale(1.03);
+    opacity: 0.78;
   }
 }
 
@@ -3696,40 +3696,38 @@ button.table-seat-avatar.is-editable-avatar:hover {
   position: relative;
   z-index: 2;
   border-radius: 9px;
-  filter: drop-shadow(0 0 5px var(--card-edge-glow));
+  filter: drop-shadow(0 0 3px var(--card-edge-glow));
 }
 
 .hand-cards-fan .rong-card-shell::before {
   content: '';
   position: absolute;
-  inset: -8px -7px -4px -7px;
-  border-radius: 15px;
+  inset: -4px -3px -2px -3px;
+  border-radius: 12px;
   pointer-events: none;
   z-index: 0;
-  filter: blur(5px);
-  box-shadow: 0 0 10px 1px var(--card-smoke-2);
+  filter: blur(3px);
+  box-shadow: 0 0 6px 0 var(--card-smoke-2);
   background:
-    radial-gradient(ellipse at 26% 14%, var(--card-smoke-1) 0%, transparent 64%),
-    radial-gradient(ellipse at 76% 84%, var(--card-smoke-2) 0%, transparent 62%);
+    radial-gradient(ellipse at 25% 15%, var(--card-smoke-1) 0%, transparent 60%),
+    radial-gradient(ellipse at 75% 85%, var(--card-smoke-2) 0%, transparent 58%);
   will-change: transform, opacity;
-  animation: cardSmokeDriftA 2.4s ease-in-out infinite;
+  animation: cardSmokeDriftA 2.5s ease-in-out infinite;
 }
 
 .hand-cards-fan .rong-card-shell::after {
   content: '';
   position: absolute;
-  inset: -12px -4px auto -4px;
-  block-size: 18px;
-  border-radius: 50%;
+  inset: -5px -3px -1px -3px;
+  border-radius: 12px;
   pointer-events: none;
-  z-index: 3;
+  z-index: 0;
   filter: blur(3.5px);
-  mix-blend-mode: screen;
   background:
-    radial-gradient(ellipse at 30% 55%, var(--card-smoke-1) 0%, transparent 68%),
-    radial-gradient(ellipse at 72% 45%, var(--card-smoke-2) 0%, transparent 68%);
+    radial-gradient(ellipse at 76% 14%, var(--card-smoke-2) 0%, transparent 58%),
+    radial-gradient(ellipse at 24% 84%, var(--card-smoke-3) 0%, transparent 58%);
   will-change: transform, opacity;
-  animation: cardSmokeWispRise 2.9s ease-in-out infinite;
+  animation: cardSmokeWispRise 3.1s ease-in-out infinite;
 }
 
 .hand-cards-fan .rong-card-shell:nth-child(even)::before {
@@ -3753,40 +3751,38 @@ button.table-seat-avatar.is-editable-avatar:hover {
 .played-card-smoke-wrap .played-card-frame {
   position: relative;
   z-index: 2;
-  box-shadow: 0 0 12px var(--card-edge-glow), 0 4px 12px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 0 8px var(--card-edge-glow), 0 4px 12px rgba(0, 0, 0, 0.42);
 }
 
 .played-card-smoke-wrap::before {
   content: '';
   position: absolute;
-  inset: -9px -8px -5px -8px;
-  border-radius: 15px;
+  inset: -5px -4px -2px -4px;
+  border-radius: 12px;
   pointer-events: none;
   z-index: 0;
-  filter: blur(5.5px);
-  box-shadow: 0 0 12px 2px var(--card-smoke-2);
+  filter: blur(3.2px);
+  box-shadow: 0 0 7px 0 var(--card-smoke-2);
   background:
-    radial-gradient(ellipse at 25% 16%, var(--card-smoke-1) 0%, transparent 64%),
-    radial-gradient(ellipse at 76% 82%, var(--card-smoke-2) 0%, transparent 62%);
+    radial-gradient(ellipse at 25% 16%, var(--card-smoke-1) 0%, transparent 60%),
+    radial-gradient(ellipse at 76% 82%, var(--card-smoke-2) 0%, transparent 58%);
   will-change: transform, opacity;
-  animation: cardSmokeDriftA 2.3s ease-in-out infinite;
+  animation: cardSmokeDriftA 2.4s ease-in-out infinite;
 }
 
 .played-card-smoke-wrap::after {
   content: '';
   position: absolute;
-  inset: -12px -5px auto -5px;
-  block-size: 18px;
-  border-radius: 50%;
+  inset: -6px -4px -1px -4px;
+  border-radius: 12px;
   pointer-events: none;
-  z-index: 3;
-  filter: blur(4px);
-  mix-blend-mode: screen;
+  z-index: 0;
+  filter: blur(3.5px);
   background:
-    radial-gradient(ellipse at 32% 55%, var(--card-smoke-1) 0%, transparent 68%),
-    radial-gradient(ellipse at 70% 45%, var(--card-smoke-3) 0%, transparent 68%);
+    radial-gradient(ellipse at 78% 14%, var(--card-smoke-2) 0%, transparent 58%),
+    radial-gradient(ellipse at 24% 84%, var(--card-smoke-3) 0%, transparent 58%);
   will-change: transform, opacity;
-  animation: cardSmokeWispRise 2.8s ease-in-out infinite;
+  animation: cardSmokeWispRise 3s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
